@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 import awkward as ak
 import hashlib
+import struct
 
 CHUNK_SIZE = "10 MB"
 
@@ -28,6 +29,24 @@ def _report_entry_start(report):
         chunk, uproot.source.cursor.Cursor(start), {"basket_num": 0},
         branch.file, branch.file, branch)
     d = basket.data.tobytes()
+
+def _read_wgt_map_vals(globalTree, wgt_names):
+    """Parameter values of each weight universe, from globalTree wgts.map.
+
+    Returns {pset name: [vals of each param]}. uproot cannot deserialize
+    wgts.map (a member-wise streamed vector<SRWeightMapEntry> per pset), so
+    walk the raw entry-0 bytes:
+      [bytecount][version|kStreamedMemberWise][class version]
+      per pset: int n; n x SRWeightParam (bytecounted);
+                vals block: [bytecount][version] n x (int len, float32[len])
+    """
+    def bytecount(pos):
+        c, = struct.unpack(">I", d[pos:pos+4])
+        if not c & 0x40000000:
+            raise ValueError("wgts.map: expected bytecount at byte %i" % pos)
+        return c & ~0x40000000
+
+    d = globalTree["global/wgts/wgts.map"].basket(0).data.tobytes()
     end = 4 + bytecount(0)
     vers, = struct.unpack(">H", d[4:6])
     if not vers & 0x4000:
@@ -68,6 +87,28 @@ def _iter_filtered_wgts(rec_tree, nuniv, isyst_map, needed_syst_indices, step_si
         if len(wgts):
             yield wgts
 
+    ret = {}
+    for name in wgt_names:
+        n, = struct.unpack(">i", d[pos:pos+4])
+        pos += 4
+        for _ in range(n): # skip the SRWeightParam's
+            pos += 4 + bytecount(pos)
+        vals = []
+        if n > 0:
+            vals_end = pos + 4 + bytecount(pos)
+            pos += 6
+            for _ in range(n):
+                nval, = struct.unpack(">i", d[pos:pos+4])
+                pos += 4
+                vals.append(np.frombuffer(d[pos:pos+4*nval], dtype=">f4").astype(float))
+                pos += 4*nval
+            if pos != vals_end:
+                raise ValueError("wgts.map: failed to decode vals of %s" % name)
+        ret[name] = vals
+
+    if pos != end:
+        raise ValueError("wgts.map: decoded %i of %i bytes" % (pos, end))
+    return ret
 
 def getsyst(f, systematics, nuind, multisim_nuniv=100, slim=False, slimname="slim"):
     if "globalTree" not in f:
@@ -217,6 +258,12 @@ def get_all_syst_df(f, multisim_nuniv=1000):
     # 2. Calculate indices
     idx_entry = wgts_series.index.get_level_values(0)
     idx_subentry = wgts_series.index.get_level_values(1)
+    wgt_vals = None # parameter values of each universe, loaded on first use
+
+    systs = []
+    for s in systematics:
+        isyst = wgt_names.index(s)
+        this_systs = []
 
     inu = idx_subentry // nuniv
     iwgt = idx_subentry % nuniv
@@ -250,6 +297,50 @@ def get_all_syst_df(f, multisim_nuniv=1000):
             # check if we also saved the 0-sigma weight (conventionally put last)
             if w_nuniv % 2 != 0:
                 systs_dict[(s, "cv")] = df_wgts[start_col + w_nuniv - 1]
+        elif wgt_types[isyst] == 3 and wgt_nuniv[isyst] > 1: # +/- sigma unisim
+            nwgt = wgts[wgts.isyst == isyst].wgt.groupby(level=[0,1]).size().values[0]
+
+            # Look up the sigma of each universe from the file -- the order
+            # differs between configs (e.g. GENIEReWeight SBN_v1 multisigma
+            # is [-1,+1,-2,+2,-3,+3], SBN_v3 is [+1,-1,...], PionAbsWeighter
+            # is [-3,...,+3])
+            if wgt_vals is None:
+                wgt_vals = _read_wgt_map_vals(globalTree, wgt_names)
+            if len(wgt_vals[s]) != 1 or len(wgt_vals[s][0]) != nwgt:
+                raise Exception("Cannot decode sigma values of systematic uncertainty: %s" % s)
+            sigmas = wgt_vals[s][0]
+            if np.any(np.abs(sigmas - np.round(sigmas)) > 1e-3):
+                raise Exception("Non-integer sigma values of systematic uncertainty: %s (%s)" % (s, sigmas))
+            iwgt_of_sigma = {int(round(v)): i for i, v in enumerate(sigmas)}
+
+            nsigma = max(abs(v) for v in iwgt_of_sigma)
+            if any(k not in iwgt_of_sigma for k in range(-nsigma, nsigma+1) if k != 0):
+                raise Exception("Sigma values of systematic uncertainty are not +/- symmetric: %s (%s)" % (s, sigmas))
+            for isigma in range(nsigma):
+                s_ps = wgts[wgts.isyst == isyst].wgt.groupby(level=[0,1]).nth(iwgt_of_sigma[isigma+1])
+                s_ps.name = (s, "ps%i" % (isigma+1))
+                s_ms = wgts[wgts.isyst == isyst].wgt.groupby(level=[0,1]).nth(iwgt_of_sigma[-(isigma+1)])
+                s_ms.name = (s, "ms%i" % (isigma+1))
+
+                if slim and isigma == 0: # use ps1
+                    for i in range(multisim_nuniv):
+                        seed_input = s + str(i) + str(id(f))
+                        np.random.seed(hash(seed_input) % (2**32))
+                        wgt = 1 + (s_ps - 1) * np.random.normal(0, 1)
+                        wgt = wgt.reset_index(level=2, drop=True)  # Drop the 'iwgt' level to match systs_slim index
+                        wgt = np.maximum(wgt, 0)
+                        systs_slim[(slimname, f"univ_{i}")] = systs_slim[(slimname, f"univ_{i}")].values * wgt
+    
+                else:
+                    this_systs.append(s_ps.droplevel(2))
+                    this_systs.append(s_ms.droplevel(2))
+
+            # check if we also saved the 0-sigma weight
+            if 0 in iwgt_of_sigma:
+                s_cv = wgts[wgts.isyst == isyst].wgt.groupby(level=[0,1]).nth(iwgt_of_sigma[0])
+                s_cv.name = (s, "cv")
+                this_systs.append(s_cv.droplevel(2))
+            # otherwise, assume it's one
             else:
                 systs_dict[(s, "cv")] = pd.Series(1.0, index=df_wgts.index)
 
