@@ -17,6 +17,22 @@ def _report_entry_start(report):
                 return int(report[key])
     return 0
 
+    # Read basket 0 by hand rather than with TBranch.basket(): that passes the
+    # numpy-int fBasketSeek through to the XRootD (fsspec) source, which
+    # rejects non-python-int offsets
+    branch = globalTree["global/wgts/wgts.map"]
+    start = int(branch.member("fBasketSeek")[0])
+    stop = start + int(branch.basket_compressed_bytes(0))
+    chunk = branch.file.source.chunk(start, stop)
+    basket = uproot.models.TBasket.Model_TBasket.read(
+        chunk, uproot.source.cursor.Cursor(start), {"basket_num": 0},
+        branch.file, branch.file, branch)
+    d = basket.data.tobytes()
+    end = 4 + bytecount(0)
+    vers, = struct.unpack(">H", d[4:6])
+    if not vers & 0x4000:
+        raise ValueError("wgts.map: expected member-wise streaming")
+    pos = 8
 
 def _read_wgt_metadata(f):
     wgt_names = list(f["globalTree"]["global/wgts/wgts.name"].arrays(library="np")["wgts.name"][0])
