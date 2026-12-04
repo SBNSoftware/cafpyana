@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Data / MC comparisons for the single-photon selection (cuts.py).
 
-For each variable in VARIABLES and each selection stage in STAGES: on-beam
+For each variable the selection cuts on (selection_variables; --variables for
+others or all of VARIABLES) and each selection stage in STAGES: on-beam
 data (points, Poisson errors) over the prediction, stacked by truth category
 (MC, scaled to the on-beam POT) plus off-beam data (scaled to the on-beam
 spills), with the prediction's statistical uncertainty as a hatched band and a
@@ -120,6 +121,19 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("flash_time", "flash_time_us", np.linspace(0, 2.5, 21), "matched flash time [µs]"),
 ]
 assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
+# the VARIABLES each cut of a chain acts on (wc_numu: the chain's numu score column, cuts.CHAIN_SCORES)
+CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z"], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
+                 "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
+                 "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"], "em_showers": ["n_em"],
+                 "no_second_em": ["E_em_2"], "back_traced": ["shw_back_dist"]}
+
+
+def selection_variables(chain_name=cuts.DEFAULT_CHAIN):
+    """Names of the VARIABLES the cuts of cuts.CHAINS[chain_name] act on, in VARIABLES order."""
+    names = {n for c in cuts.CHAINS[chain_name] for n in CUT_VARIABLES.get(c, [])}
+    if "wc_numu" in cuts.CHAINS[chain_name]:
+        names |= {n for n, v, _, _ in VARIABLES if v == cuts.CHAIN_SCORES[chain_name][1]}
+    return [v for v in VARIABLES if v[0] in names]
 
 
 def load_data(inputs, nproc=None, uboone_bdt=True):
@@ -253,7 +267,7 @@ def main():
     ap.add_argument("--stages", nargs="+", default=["presel", "bdt", "final"], choices=list(STAGES))
     ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
                     help="stages drawn without on-beam data (default: none)")
-    ap.add_argument("--variables", nargs="+", help="subset of VARIABLES names (default: all)")
+    ap.add_argument("--variables", nargs="+", help="VARIABLES names, or all (default: the variables the --chain cuts act on)")
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
                     help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
                          "presel+uboone for productions with the shipped weights" % cuts.DEFAULT_CHAIN)
@@ -266,7 +280,8 @@ def main():
     on, pot_on, _ = load_data(args.onbeam, args.nproc)
     off, _, gates_off = load_data(args.offbeam, args.nproc)
     sc_mc, sc_off, norm_line = normalisation(mc, on, off, pot_mc, pot_on, gates_off, args.area_norm, args.offbeam_frac)
-    variables = [v for v in VARIABLES if not args.variables or v[0] in args.variables]
+    variables = (selection_variables(args.chain) if not args.variables else VARIABLES if args.variables == ["all"]
+                 else [v for v in VARIABLES if v[0] in args.variables])
 
     lines = [norm_line,
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
