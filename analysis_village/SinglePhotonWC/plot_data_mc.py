@@ -10,6 +10,8 @@ section (GENIE) weights, a 3% MC normalisation as a detector placeholder) as a h
 panel; chi2 with the full flux + cross-section covariance, and its p-value.
 The x range is cut to the bins the stage's MC fills; no under/overflow bins,
 the number of entries outside each range is printed. Linear axes.
+chi2_explorer.html (with chi2_bins.json): interactive page to drop bins from
+each plot's chi2 and see where it comes from (chi2_explorer.py).
 
 Normalisation, read from the dataframes (as analysis_village/gump/loaddf.py):
   MC        on-beam POT / MC POT. MC POT: histpotdf. On-beam POT: the sum of
@@ -40,6 +42,7 @@ UBOONE_BDT_DIR.
 """
 
 import argparse
+import json
 import os
 import sys
 
@@ -52,7 +55,7 @@ import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, dfio  # noqa: E402
-from analysis_village.SinglePhotonWC import cutflow  # noqa: E402
+from analysis_village.SinglePhotonWC import chi2_explorer, cutflow  # noqa: E402
 from analysis_village.SinglePhotonWC.cutflow import add_numu_score, load as load_mc, numu_keys  # noqa: E402
 from analysis_village.SinglePhotonWC.plot_selection import ENERGY_GROUPS, fs  # noqa: E402
 
@@ -230,11 +233,12 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     x_mc = values(mc, var); x_off = values(off, var)
     fin = np.isfinite(x_mc)
     bins = trim_bins(bins, x_mc[fin])   # the x range from the MC of the stage
-    cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(fin, np.searchsorted(bins, np.nan_to_num(x_mc), "right") - 1, -1),
-                                         len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
+    cov_fx = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(fin, np.searchsorted(bins, np.nan_to_num(x_mc), "right") - 1, -1),
+                                            len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
+    cov_det = np.zeros_like(cov_fx)
     if W is not None and not area_norm:   # detector placeholder: MC normalisation (no shape information, so not with area_norm)
         h = np.histogram(x_mc[fin], bins)[0] * sc_mc
-        cov = cov + cutflow.DETSYS_FRAC ** 2 * np.outer(h, h)
+        cov_det = cutflow.DETSYS_FRAC ** 2 * np.outer(h, h)
     mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
     stacks, weights, labels, colors = [], [], [], []
     for lab, cats, col in ENERGY_GROUPS:   # the slide groups of the final shower-energy plot
@@ -250,12 +254,13 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         x_on = values(on, var); x_on = x_on[np.isfinite(x_on)]; n_on = np.histogram(x_on, bins)[0]
     if area_norm:   # scale the prediction to the data total (blinded: to unit area)
         k = (n_on.sum() if not blind else 1.0) / max(pred.sum(), 1e-12)
-        weights = [w_ * k for w_ in weights]; pred = pred * k; var_pred = var_pred * k ** 2; cov = cov * k ** 2
+        weights = [w_ * k for w_ in weights]; pred = pred * k; var_pred = var_pred * k ** 2; cov_fx = cov_fx * k ** 2
+    cov = cov_fx + cov_det
     err = np.sqrt(var_pred + np.diag(cov))
     n_out = int(((x_mc < bins[0]) | (x_mc >= bins[-1])).sum() + ((x_off < bins[0]) | (x_off >= bins[-1])).sum())
 
     fig, (a, r) = plt.subplots(2, 1, figsize=(14, 8), sharex=True, gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05))
-    note = ""
+    note, bins_out = "", None
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
                    facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0,
@@ -276,6 +281,9 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         note = "      data / pred. %.2f, χ²/ndf %.0f / %d, p = %.2g" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum(),
                                                                        stats.chi2.sf(chi2, ok.sum()))
         r.errorbar(c[ok], n_on[ok] / pred[ok], yerr=np.sqrt(n_on[ok]) / pred[ok], xerr=w_bin[ok], fmt="o", color="k", ms=4)
+        bins_out = chi2_explorer.entry(name, label, stage, title + (", shape only" if area_norm else ""), bins, n_on,
+                                       [(lab, col, np.histogram(x, bins, weights=w_)[0]) for lab, col, x, w_ in zip(labels, colors, stacks, weights)],
+                                       var_pred, cov_fx, cov_det)
     rel = np.where(pred > 0, err / np.maximum(pred, 1e-9), 0)
     r.fill_between(bins, np.r_[1 - rel, 1 - rel[-1]], np.r_[1 + rel, 1 + rel[-1]], step="post", color="#c9c8c3", alpha=0.6, linewidth=0)
     r.axhline(1, color="k", lw=1); r.set_ylim(0, 2); r.set_ylabel("data / pred.")
@@ -289,7 +297,7 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
                 color="#b00020" if blind else "k")
     fig.savefig(os.path.join(out, "%s_%s%s.png" % (stage, name, "_areanorm" if area_norm else "")), dpi=120, bbox_inches="tight")
     plt.close(fig)
-    return n_out
+    return n_out, bins_out
 
 
 def main():
@@ -333,6 +341,7 @@ def main():
 
     lines = [norm_line,
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
+    explorer = []   # per-bin numbers for chi2_explorer.html
     for stage in args.stages:
         chain, title = stages[stage]
         keep = cuts.passes(mc, chain).to_numpy()
@@ -347,10 +356,16 @@ def main():
             if not callable(var) and var not in mc:
                 print("skip %s: column %s not in the MC dataframe" % (name, var))
                 continue
-            n_out = plot_one(name, var, bins, label, stage, title, m, o, d, sc_mc, sc_off, args.outdir, blind, args.area_norm, Wm)
+            n_out, e = plot_one(name, var, bins, label, stage, title, m, o, d, sc_mc, sc_off, args.outdir, blind, args.area_norm, Wm)
+            if e is not None:
+                explorer.append(e)
             if n_out:
                 print("%s %s: %d entries outside the range, not drawn" % (stage, name, n_out))
     open(os.path.join(args.outdir, "normalisation.txt"), "w").write("\n".join(lines) + "\n")
+    if explorer:
+        json.dump(explorer, open(os.path.join(args.outdir, "chi2_bins.json"), "w"))
+        chi2_explorer.write_html(explorer, os.path.join(args.outdir, "chi2_explorer.html"))
+        print("wrote %s (open in a browser)" % os.path.join(args.outdir, "chi2_explorer.html"))
     print("\n".join(lines))
     print("wrote the plots to %s" % args.outdir)
 
