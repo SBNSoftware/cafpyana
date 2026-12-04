@@ -8,8 +8,9 @@ in z 10-25, 25-40, 40-60 cm and in the reference z 60-250 cm, the double ratio R
 the data, the MC and the off-beam (no flux / xsec covariance: it is mostly a normalisation, which the shape-only
 chi2 and R remove).
 
-Writes frontz_pecut.png (chi2 and the data / prediction ranges against the cut; the front z ratio for a few cuts)
-and frontz_pecut.json (binned counts only).
+Writes nu_z_front_by_pecut.png and nu_z_by_pecut.png (the vertex z distributions, data against the prediction
+with the dirt drawn on its own, and data / prediction, one column per cut), frontz_pecut.png (the summary
+numbers against the cut) and frontz_pecut.json (binned counts only).
 
 usage: python frontz_pecut.py --mc $MCDIR --onbeam $ONBEAMDIR --offbeam $OFFBEAMDIR [--cuts 0 1000 2000 ...] [-o DIR]
 """
@@ -36,6 +37,41 @@ plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mpl
 FRONT = np.linspace(cuts.FV_INSET, cuts.FV_INSET + 50, 21)
 RANGES = [(10, 25), (25, 40), (40, 60), (60, 250)]
 DIRT = [8, 11, 12]
+FULL = np.linspace(0, 500, 21)   # the full vertex z (preselection starts at FV_INSET)
+
+
+def z_grid(mc, on, off, sc_mc, sc_off, cut_values, edges, title, path):
+    """vertex z data vs prediction (dirt / other MC / off-beam stacked) and data / prediction, one column per cut"""
+    nc = len(cut_values)
+    fig, axs = plt.subplots(2, nc, figsize=(4.2 * nc, 7.5), sharex=True, gridspec_kw=dict(height_ratios=[2.6, 1], hspace=0.05),
+                            squeeze=False)
+    cc = 0.5 * (edges[1:] + edges[:-1]); wd = np.diff(edges)
+    for j, c in enumerate(cut_values):
+        m, o, d = (x[x.flash_pe > c] for x in (mc, off, on))
+        dm = m.cat.isin(DIRT).to_numpy()
+        hd = np.histogram(m.nu_z[dm], edges)[0] * sc_mc; hr = np.histogram(m.nu_z[~dm], edges)[0] * sc_mc
+        ho = np.histogram(o.nu_z, edges)[0] * sc_off; n = np.histogram(d.nu_z, edges)[0].astype(float)
+        hm_raw = np.histogram(m.nu_z, edges)[0]; ho_raw = np.histogram(o.nu_z, edges)[0]
+        p = hd + hr + ho; v = n + hm_raw * sc_mc ** 2 + ho_raw * sc_off ** 2
+        a, r = axs[0, j], axs[1, j]
+        a.bar(edges[:-1], hr, width=wd, align="edge", color="#eda100", edgecolor="white", lw=0.3, label="MC, not dirt")
+        a.bar(edges[:-1], hd, width=wd, bottom=hr, align="edge", color="#e87ba4", edgecolor="#8a1d4f", lw=0.6, hatch="//", label="dirt (outside FV)")
+        a.bar(edges[:-1], ho, width=wd, bottom=hr + hd, align="edge", color="#a3a29d", edgecolor="white", lw=0.3, label="off-beam data")
+        a.errorbar(cc, n, yerr=np.sqrt(n), xerr=wd / 2, fmt="o", color="k", ms=3, label="on-beam data")
+        a.set_ylim(0, 1.25 * max(p.max(), (n + np.sqrt(n)).max(), 1))
+        c2, nd = chi2(n, p, v)
+        a.set_title("PE > %g: data/pred %.3f\nχ²/ndf %.0f/%d, dirt %.0f%% of pred." % (c, n.sum() / max(p.sum(), 1e-9), c2, nd,
+                    100 * hd.sum() / max(p.sum(), 1e-9)), fontsize=fs(10), loc="left")
+        ok = p > 0
+        r.errorbar(cc[ok], n[ok] / p[ok], yerr=np.sqrt(v[ok]) / p[ok], fmt="o", color="k", ms=3)
+        r.axhline(1, color="k", lw=1); r.set_ylim(0.6, 1.4); r.set_xlabel("reco vertex z [cm]")
+        if j == 0:
+            a.set_ylabel("candidates / bin"); r.set_ylabel("data / pred.")
+    h, l = axs[0, 0].get_legend_handles_labels()
+    fig.legend(h[::-1], l[::-1], loc="lower center", ncol=4, frameon=False, fontsize=fs(11), bbox_to_anchor=(0.5, -0.06))
+    fig.suptitle(title, fontsize=fs(13))
+    fig.savefig(path, dpi=100, bbox_inches="tight")
+    plt.close(fig)
 
 
 def hists(mc, on, off, sc_mc, sc_off, c):
@@ -65,6 +101,7 @@ def main():
     ap.add_argument("--onbeam", nargs="+", required=True)
     ap.add_argument("--offbeam", nargs="+", required=True)
     ap.add_argument("--cuts", nargs="+", type=float, default=[0, 500, 1000, 2000, 3000, 5000, 7000, 10000, 15000])
+    ap.add_argument("--grid-cuts", nargs="+", type=float, help="the cuts drawn in the vertex z grids (default: --cuts)")
     ap.add_argument("-o", "--outdir", default="frontz_pecut")
     ap.add_argument("-j", "--nproc", type=int)
     args = ap.parse_args()
@@ -116,6 +153,11 @@ def main():
     fig.tight_layout()
     fig.savefig(os.path.join(args.outdir, "frontz_pecut.png"), dpi=110, bbox_inches="tight")
     plt.close(fig)
+    grid = args.grid_cuts or args.cuts
+    z_grid(mc, on, off, sc_mc, sc_off, grid, FRONT, "Preselection + flash PE cut: reco vertex z, front 50 cm of the FV",
+           os.path.join(args.outdir, "nu_z_front_by_pecut.png"))
+    z_grid(mc, on, off, sc_mc, sc_off, grid, FULL, "Preselection + flash PE cut: reco vertex z",
+           os.path.join(args.outdir, "nu_z_by_pecut.png"))
 
     print(norm)
     print("%8s %7s %16s %16s %8s %8s %8s %8s %14s %6s" % ("PE cut", "front N", "chi2/ndf (p)", "shape (p)", "10-25", "25-40",
