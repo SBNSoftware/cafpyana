@@ -64,13 +64,8 @@ UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claud
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
 def stages_for(chain_name=cuts.DEFAULT_CHAIN):
-    """name: (cut chain, title): preselection, through the last score cut (ub_other where present), the full chain."""
-    full = cuts.CHAINS[chain_name]
-    names = list(full)
-    last = max(names.index(k) for k in ("wc_numu", "wc_nue", "ub_numu", "ub_other") if k in names)
-    return {"presel": (cuts.PRESELECTION, "Preselection"),
-            "bdt": ({k: full[k] for k in names[:last + 1]}, "After the score cuts"),
-            "final": (full, "Full selection")}
+    """name: (cut chain, title): preselection and the full chain."""
+    return {"presel": (cuts.PRESELECTION, "Preselection"), "final": (cuts.CHAINS[chain_name], "Full selection")}
 
 
 STAGES = stages_for(cuts.DEFAULT_CHAIN)
@@ -290,7 +285,7 @@ def main():
     ap.add_argument("--offbeam-frac", type=float, help="--area-norm without POT / gate info: off-beam share of the "
                     "prediction at preselection (default: fitted to the on-beam data)")
     ap.add_argument("-j", "--nproc", type=int, help="worker processes for reading the files and the BDT scoring (default: up to 8)")
-    ap.add_argument("--stages", nargs="+", default=["presel", "bdt", "final"], choices=list(STAGES))
+    ap.add_argument("--stages", nargs="+", default=list(STAGES), choices=list(STAGES))
     ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
                     help="stages drawn without on-beam data (default: none)")
     ap.add_argument("--variables", nargs="+", help="VARIABLES names, or all (default: the variables the --chain cuts act on)")
