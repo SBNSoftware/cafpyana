@@ -197,6 +197,12 @@ SCORE_CUTS_NUMU3AF = dict(wc_numu=1.0, ub_numu=0.8, ub_other=-0.2, ub_ncpi0=0.05
 # the worse file half): eff 17.0%, purity 24.6% (eff x purity 4.19%); with the uB numu BDT kept
 # and retuned 13.5% / 29.2% (3.95%); the old cuts on Nov30 3.8% / 31.8%.
 SCORE_CUTS_NOV30 = dict(wc_numu=0.8, ub_numu=None, ub_other=-1.1, ub_ncpi0=0.05, wc_nue=2.5)
+# No MicroBooNE BDTs (Nov30 on): the uB other BDT replaced by the lower shower energy edge
+# SHOWER_E_MIN (most of what it removed is low-energy background), wc_numu on the round3af score
+# without the simulation correction (numu_score_3af_nocorr). wc_numu and wc_nue as SCORE_CUTS_NOV30
+# (still the best on the grid). Nov30: eff 15.1%, purity 33.5% (eff x purity 5.1%), against
+# 17.0% / 24.6% (4.2%) for presel+uboone_nov30.
+SCORE_CUTS_NOUB = dict(SCORE_CUTS_NOV30, ub_other=None)
 # Previous tuning (Nov14, on the Nov11 sample with the old vertexing)
 SCORE_CUTS_NOV14 = dict(wc_numu=0.4, ub_numu=1.0, ub_other=0.2, ub_ncpi0=0.0, wc_nue=7.0)
 
@@ -227,6 +233,8 @@ SHOWER_A68_MAX = 10.0         # deg
 # Upper cap on the counted shower: above it the background is merged high-energy
 # pi0 pairs and CC nue electrons; little signal (Nov18_2: +0.9 pt purity).
 SHOWER_E_MAX = 1200.0         # MeV
+# Lower edge (presel+nov30_noub, in place of the uB other BDT); costs the signal below ~300 MeV
+SHOWER_E_MIN = 350.0          # MeV
 # 2D version
 SHOWER_A68_AT_400MEV = 10.0   # deg
 SHOWER_A68_SLOPE = 12.0       # deg per GeV of shw_sp_energy
@@ -246,19 +254,21 @@ def narrow_shower_2d(df):
     return ~(df.shw1_a68 >= a68_limit(df.shw_sp_energy)) & (df.shw_sp_energy < SHOWER_E_MAX)
 
 
-def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score", ub_numu=True):
+def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score", ub_numu=True, ub_other=True, e_min=None):
     """ncpi0: "shape" (narrow_shower), "shape2d" (narrow_shower_2d) or "bdt"
     (the uB NC pi0 BDT). numu: the Wire-Cell numu score column of the wc_numu
-    cut, numu_score (shipped weights) or numu_score_3af (numu_bdt.py).
-    ub_numu: keep the uB numu BDT cut."""
-    cap = {"shower_e_max": lambda df: df.shw_sp_energy < SHOWER_E_MAX}
+    cut, numu_score (shipped weights) or numu_score_3af[_nocorr] (numu_bdt.py).
+    ub_numu, ub_other: keep the uB numu / other BDT cut. e_min: lower shower
+    energy edge [MeV] (shower_e_min, with the shape cuts)."""
+    cap = {**({"shower_e_min": lambda df: df.shw_sp_energy >= e_min} if e_min else {}),
+           "shower_e_max": lambda df: df.shw_sp_energy < SHOWER_E_MAX}
     pi0 = {"shape": {"narrow_shower": narrow_shower, **cap}, "shape2d": {"narrow_shower": narrow_shower_2d},
            "bdt": {"ub_ncpi0": lambda df: df.ub_ncpi0 > th["ub_ncpi0"]}}[ncpi0]
     return {
         "wc_numu": lambda df: df[numu] < th["wc_numu"],
         "wc_nue": lambda df: df.nue_score < th["wc_nue"],
         **({"ub_numu": lambda df: df.ub_numu > th["ub_numu"]} if ub_numu else {}),
-        "ub_other": lambda df: df.ub_other > th["ub_other"],
+        **({"ub_other": lambda df: df.ub_other > th["ub_other"]} if ub_other else {}),
         **pi0,
         # one EM shower > 20 MeV at the vertex passing the SP tagger's first check
         "one_shower": lambda df: df.shw_sp_n_20br1_showers == 1,
@@ -286,12 +296,16 @@ CHAINS = {
     "presel+uboone_numu3af": {**PRESELECTION, **ub_selection(SCORE_CUTS_NUMU3AF, numu="numu_score_3af")},
     # productions with the new Wire-Cell BDT weights (Nov30 MC on)
     "presel+uboone_nov30": {**PRESELECTION, **ub_selection(SCORE_CUTS_NOV30, numu="numu_score_3af", ub_numu=False)},
+    # no MicroBooNE BDTs: the shower energy lower edge in place of the uB other BDT
+    "presel+nov30_noub": {**PRESELECTION, **ub_selection(SCORE_CUTS_NOUB, numu="numu_score_3af_nocorr", ub_numu=False,
+                                                         ub_other=False, e_min=SHOWER_E_MIN)},
 }
 
 
-# the selection the standard plots use: the new Wire-Cell BDT weights (Nov30 MC on), no uB numu BDT.
-# The shipped-weight selection stays as presel+uboone (Nov24 and earlier productions).
-DEFAULT_CHAIN = "presel+uboone_nov30"
+# the selection the standard plots use: the new Wire-Cell BDT weights (Nov30 MC on), no MicroBooNE BDTs.
+# presel+uboone_nov30 keeps the uB other BDT; the shipped-weight selection stays as presel+uboone
+# (Nov24 and earlier productions).
+DEFAULT_CHAIN = "presel+nov30_noub"
 
 # score thresholds and numu score column per chain, for the plot labels (plot_selection.use_chain)
 CHAIN_SCORES = {
@@ -299,6 +313,7 @@ CHAIN_SCORES = {
     "presel+uboone_numu3af_oldcuts": (SCORE_CUTS, "numu_score_3af"),
     "presel+uboone_numu3af": (SCORE_CUTS_NUMU3AF, "numu_score_3af"),
     "presel+uboone_nov30": (SCORE_CUTS_NOV30, "numu_score_3af"),
+    "presel+nov30_noub": (SCORE_CUTS_NOUB, "numu_score_3af_nocorr"),
 }
 
 

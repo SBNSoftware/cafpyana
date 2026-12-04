@@ -123,7 +123,8 @@ def _correct(q, mask, corr):
 
 def score(cands, objs, ismc, release=None, correct=True):
     """round3af values per candidate (index as cands): numu_score_3af and the small-model values
-    numu_1_score_3af, numu_2_score_3af, cosmict_10_score_3af; numu_cc_flag_3af (the flag after the correction).
+    numu_1_score_3af, numu_2_score_3af, cosmict_10_score_3af; numu_cc_flag_3af (the flag after the correction);
+    numu_score_3af_nocorr, the final score without the simulation correction (= numu_score_3af on data).
     cands: the wc table; objs: the numuobj table (same outer index levels + l1_model, obj); ismc: apply the
     simulation correction (correct=False skips it)."""
     import xgboost as xgb
@@ -172,4 +173,5 @@ def score(cands, objs, ismc, release=None, correct=True):
     X = xgb.DMatrix(C[inputs].to_numpy(np.float32), feature_names=inputs)
     out["numu_score_3af"] = SCORE_SCALE * rel["final"].predict(X, output_margin=True)
     out["numu_cc_flag_3af"] = C["numu_cc_flag"].to_numpy()
+    out["numu_score_3af_nocorr"] = score(cands, objs, ismc, rel, correct=False).numu_score_3af if sim else out.numu_score_3af
     return out

@@ -59,11 +59,12 @@ UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claud
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
 def stages_for(chain_name=cuts.DEFAULT_CHAIN):
-    """name: (cut chain, title): preselection, through the last score cut (ub_other), the full chain."""
+    """name: (cut chain, title): preselection, through the last score cut (ub_other where present), the full chain."""
     full = cuts.CHAINS[chain_name]
     names = list(full)
+    last = max(names.index(k) for k in ("wc_numu", "wc_nue", "ub_numu", "ub_other") if k in names)
     return {"presel": (cuts.PRESELECTION, "Preselection"),
-            "bdt": ({k: full[k] for k in names[:names.index("ub_other") + 1]}, "After the score cuts"),
+            "bdt": ({k: full[k] for k in names[:last + 1]}, "After the score cuts"),
             "final": (full, "Full selection")}
 
 
@@ -109,6 +110,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("reco_Enu", "kine_reco_Enu", np.arange(0, 3001, 150), "reco neutrino energy [MeV]"),
     ("numu_score", "numu_score", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score"),
     ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score (round3af)"),
+    ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score (round3af, no MC correction)"),
     ("nue_score", "nue_score", np.arange(-15.5, 17.6, 1.0), "Wire-Cell νe score"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),

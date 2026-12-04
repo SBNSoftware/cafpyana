@@ -73,7 +73,8 @@ SCORES = [   # cut name in cuts.UB_SELECTION, column, label, bins, threshold, ke
     ("ub_other", "ub_other", "uB 'other' BDT", np.arange(-4.4, 3.01, 0.2), cuts.UB_OTHER_MIN, ">"),
     ("ub_ncpi0", "ub_ncpi0", "uB NC $\\pi^0$ BDT", np.arange(-3.0, 3.51, 0.25), cuts.UB_NCPI0_MIN, ">"),
     ("narrow_shower", "shw1_a68", "counted shower 68% opening angle [deg]", np.arange(0, 40.1, 1.5), cuts.SHOWER_A68_MAX, "<"),
-    ("shower_e_max", "shw_sp_energy", "counted shower reco energy [MeV]", np.arange(0, 2501, 100), cuts.SHOWER_E_MAX, "<"),
+    ("shower_e_min", "shw_sp_energy", "counted shower reco energy, lower edge [MeV]", np.arange(0, 2501, 100), cuts.SHOWER_E_MIN, ">"),
+    ("shower_e_max", "shw_sp_energy", "counted shower reco energy, upper edge [MeV]", np.arange(0, 2501, 100), cuts.SHOWER_E_MAX, "<"),
     ("wc_nue", "nue_score", "Wire-Cell $\\nu_e$ score", np.arange(-15.5, 17.6, 1.0), cuts.WC_NUE_SCORE_MAX, "<"),
 ]
 
@@ -126,7 +127,7 @@ def plot_energy(w, chain, sc, out, syst=None):
     fig, ax = plt.subplots(figsize=(12, 6.5))
     stack(ax, sel, "shw_sp_energy", ENERGY_BINS, sc, syst, groups=ENERGY_GROUPS, rates=False)
     ax.set_xlabel("reco energy of the counted shower [MeV]")
-    ax.set_ylabel("candidates / 1e20 POT / 100 MeV")
+    ax.set_ylabel("candidates / 1e20 POT / %g MeV" % np.diff(ENERGY_BINS)[0])
     ax.set_ylim(0, 1.08 * ax.get_ylim()[1])
     ax.set_title("After the full selection", fontsize=fs(13), loc="left")
     h, l = ax.get_legend_handles_labels()
@@ -188,18 +189,23 @@ SIG_BKG = [("signal", "#2a78d6"), ("background", "#a3a29d")]
 
 
 def use_chain(name):
-    """Point SCORES, SEQUENTIAL and LAB at the thresholds (and numu score column) of cuts.CHAINS[name]."""
+    """Point SCORES, SEQUENTIAL and LAB at the thresholds (and numu score column) of cuts.CHAINS[name], and
+    ENERGY_BINS / UNC_BINS at its shower energy window."""
+    global ENERGY_BINS, UNC_BINS
     th, numu = cuts.CHAIN_SCORES[name]
+    if "shower_e_min" in cuts.CHAINS[name]:   # the energy plots start at the lower edge
+        ENERGY_BINS = np.arange(cuts.SHOWER_E_MIN, cuts.SHOWER_E_MAX + 1, 50)
+        UNC_BINS = np.r_[np.arange(cuts.SHOWER_E_MIN, 651, 100), 800, cuts.SHOWER_E_MAX]
     col = {"wc_numu": numu}
     thr = {"wc_numu": th["wc_numu"], "ub_numu": th["ub_numu"], "ub_other": th["ub_other"], "ub_ncpi0": th["ub_ncpi0"],
            "wc_nue": th["wc_nue"]}
     new = [(c, col.get(c, v), lab, b, thr.get(c, t), sense) for c, v, lab, b, t, sense in SCORES]
     SEQUENTIAL[:] = [new[[x[0] for x in SCORES].index(x[0])] if x[0] in thr else x for x in SEQUENTIAL]
     SCORES[:] = new
-    LAB.update({"wc_numu": "WC νμ\nscore < %g" % th["wc_numu"], "ub_other": "uB other\nBDT > %g" % th["ub_other"],
-                "wc_nue": "WC νe\nscore < %g" % th["wc_nue"]})
-    if th.get("ub_numu") is not None:
-        LAB["ub_numu"] = "uB νμ\nBDT > %g" % th["ub_numu"]
+    LAB.update({"wc_numu": "WC νμ\nscore < %g" % th["wc_numu"], "wc_nue": "WC νe\nscore < %g" % th["wc_nue"]})
+    for c, lab in (("ub_numu", "uB νμ\nBDT > %g"), ("ub_other", "uB other\nBDT > %g")):
+        if th.get(c) is not None:
+            LAB[c] = lab % th[c]
     return cuts.CHAINS[name]
 
 
@@ -269,7 +275,7 @@ LAB = {   # stage labels of the eff / purity and composition plots
     "fv": "FV 10 cm\n= end of presel.", "wc_numu": "WC νμ\nscore < %g" % cuts.WC_NUMU_SCORE_MAX,
     "ub_numu": "uB νμ\nBDT > %g" % cuts.UB_NUMU_MIN, "ub_other": "uB other\nBDT > %g" % cuts.UB_OTHER_MIN,
     "ub_ncpi0": "uB NC π⁰\nBDT > %g" % cuts.UB_NCPI0_MIN, "narrow_shower": "shower angle\n< %g°" % cuts.SHOWER_A68_MAX,
-    "shower_e_max": "shower E\n< %d MeV" % cuts.SHOWER_E_MAX, "wc_nue": "WC νe\nscore < %g" % cuts.WC_NUE_SCORE_MAX,
+    "shower_e_max": "shower E\n< %d MeV" % cuts.SHOWER_E_MAX, "shower_e": "shower E\n%d–%d MeV" % (cuts.SHOWER_E_MIN, cuts.SHOWER_E_MAX), "wc_nue": "WC νe\nscore < %g" % cuts.WC_NUE_SCORE_MAX,
     "one_shower": "exactly 1 shower", "no_second_em": "no 2nd EM\nshower > %g MeV" % cuts.SECOND_EM_MAX,
     "back_traced": "back-traced\n> %g cm" % cuts.BACK_DIST_MIN,
 }
@@ -288,12 +294,17 @@ INK = "#1f1f1e"
 
 def display_chain(chain):
     """The chain for the per-stage plots: the μ/π/p-shower veto and the
-    second-EM-shower veto folded into "exactly one shower" (cuts are ANDed:
-    only the per-stage numbers change)."""
+    second-EM-shower veto folded into "exactly one shower", the two shower
+    energy edges into one window (cuts are ANDed: only the per-stage numbers
+    change)."""
     c = dict(chain)
     if "one_shower" in c:
         parts = [c["one_shower"]] + [c.pop(k) for k in ("em_showers", "no_second_em") if k in c]
         c["one_shower"] = lambda df: np.logical_and.reduce([f(df) for f in parts])
+    if "shower_e_min" in c and "shower_e_max" in c:
+        lo, hi = c["shower_e_min"], c.pop("shower_e_max")
+        c = {("shower_e" if k == "shower_e_min" else k): (lambda df: lo(df) & hi(df)) if k == "shower_e_min" else f
+             for k, f in c.items()}
     return c
 
 
@@ -546,7 +557,7 @@ def main():
     t.to_csv(os.path.join(args.outdir, "selection_cutflow.csv"), float_format="%.4g")
     plot_eff_purity(t, pot, args.outdir)
     plot_composition(t, pot, args.outdir)
-    plot_frac_uncertainty(w, chain, pot, args.outdir, wgt, args.data_pot)
+    plot_frac_uncertainty(w, chain, pot, args.outdir, wgt, args.data_pot, bins=UNC_BINS)
     if wgt is not None:
         plot_xsec_breakdown(w, chain, wgt, args.outdir)
     U = frac_uncertainty(sel, wgt, pot, [], ENERGY_BINS)
