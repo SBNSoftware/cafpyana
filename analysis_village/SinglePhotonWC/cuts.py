@@ -189,6 +189,14 @@ SCORE_CUTS = dict(wc_numu=-0.1, ub_numu=1.2, ub_other=-0.1, ub_ncpi0=0.05, wc_nu
 # Nov24 sample (compare_numu_score.py, same figure of merit): eff 23.8%, purity 24.6%, against
 # 23.5% / 25.3% for the shipped score retuned on the same grid (eff x purity 5.85 vs 5.95%).
 SCORE_CUTS_NUMU3AF = dict(wc_numu=1.0, ub_numu=0.8, ub_other=-0.2, ub_ncpi0=0.05, wc_nue=6.5)
+# Productions with the new Wire-Cell BDT weights in the chain (Nov30 MC: numu_round3af, new nue
+# release): numu_score / numu_1_score etc. are the round3af values (the uB numu and other BDTs take
+# them as inputs, trained on the shipped ones) and nue_score is on the new scale. No uB numu BDT
+# (the round3af numu score covers it); wc_numu on numu_score_3af (the MC simulation correction
+# applied, as the release requires); wc_nue and ub_other retuned. Tuned on Nov30 (eff x purity of
+# the worse file half): eff 17.0%, purity 24.6% (eff x purity 4.19%); with the uB numu BDT kept
+# and retuned 13.5% / 29.2% (3.95%); the old cuts on Nov30 3.8% / 31.8%.
+SCORE_CUTS_NOV30 = dict(wc_numu=0.8, ub_numu=None, ub_other=-1.1, ub_ncpi0=0.05, wc_nue=2.5)
 # Previous tuning (Nov14, on the Nov11 sample with the old vertexing)
 SCORE_CUTS_NOV14 = dict(wc_numu=0.4, ub_numu=1.0, ub_other=0.2, ub_ncpi0=0.0, wc_nue=7.0)
 
@@ -238,17 +246,18 @@ def narrow_shower_2d(df):
     return ~(df.shw1_a68 >= a68_limit(df.shw_sp_energy)) & (df.shw_sp_energy < SHOWER_E_MAX)
 
 
-def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score"):
+def ub_selection(th=SCORE_CUTS, ncpi0="shape", numu="numu_score", ub_numu=True):
     """ncpi0: "shape" (narrow_shower), "shape2d" (narrow_shower_2d) or "bdt"
     (the uB NC pi0 BDT). numu: the Wire-Cell numu score column of the wc_numu
-    cut, numu_score (shipped weights) or numu_score_3af (numu_bdt.py)."""
+    cut, numu_score (shipped weights) or numu_score_3af (numu_bdt.py).
+    ub_numu: keep the uB numu BDT cut."""
     cap = {"shower_e_max": lambda df: df.shw_sp_energy < SHOWER_E_MAX}
     pi0 = {"shape": {"narrow_shower": narrow_shower, **cap}, "shape2d": {"narrow_shower": narrow_shower_2d},
            "bdt": {"ub_ncpi0": lambda df: df.ub_ncpi0 > th["ub_ncpi0"]}}[ncpi0]
     return {
         "wc_numu": lambda df: df[numu] < th["wc_numu"],
         "wc_nue": lambda df: df.nue_score < th["wc_nue"],
-        "ub_numu": lambda df: df.ub_numu > th["ub_numu"],
+        **({"ub_numu": lambda df: df.ub_numu > th["ub_numu"]} if ub_numu else {}),
         "ub_other": lambda df: df.ub_other > th["ub_other"],
         **pi0,
         # one EM shower > 20 MeV at the vertex passing the SP tagger's first check
@@ -275,6 +284,17 @@ CHAINS = {
     # the numu_round3af score in place of the shipped one, the thresholds unchanged
     "presel+uboone_numu3af_oldcuts": {**PRESELECTION, **ub_selection(numu="numu_score_3af")},
     "presel+uboone_numu3af": {**PRESELECTION, **ub_selection(SCORE_CUTS_NUMU3AF, numu="numu_score_3af")},
+    # productions with the new Wire-Cell BDT weights (Nov30 MC on)
+    "presel+uboone_nov30": {**PRESELECTION, **ub_selection(SCORE_CUTS_NOV30, numu="numu_score_3af", ub_numu=False)},
+}
+
+
+# score thresholds and numu score column per chain, for the plot labels (plot_selection.use_chain)
+CHAIN_SCORES = {
+    "presel+uboone": (SCORE_CUTS, "numu_score"),
+    "presel+uboone_numu3af_oldcuts": (SCORE_CUTS, "numu_score_3af"),
+    "presel+uboone_numu3af": (SCORE_CUTS_NUMU3AF, "numu_score_3af"),
+    "presel+uboone_nov30": (SCORE_CUTS_NOV30, "numu_score_3af"),
 }
 
 

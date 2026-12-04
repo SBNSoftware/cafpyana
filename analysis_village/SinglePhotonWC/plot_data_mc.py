@@ -58,13 +58,16 @@ OTHER_COLOR = "#7f5bd5"   # the MC "other" group (no reconstructable photon, cos
 UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claude"
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
-_full = cuts.CHAINS["presel+uboone"]
-_names = list(_full)
-STAGES = {   # name: (cut chain, title)
-    "presel": (cuts.PRESELECTION, "Preselection"),
-    "bdt": ({k: _full[k] for k in _names[:_names.index("ub_other") + 1]}, "After the score cuts"),
-    "final": (_full, "Full selection"),
-}
+def stages_for(chain_name="presel+uboone"):
+    """name: (cut chain, title): preselection, through the last score cut (ub_other), the full chain."""
+    full = cuts.CHAINS[chain_name]
+    names = list(full)
+    return {"presel": (cuts.PRESELECTION, "Preselection"),
+            "bdt": ({k: full[k] for k in names[:names.index("ub_other") + 1]}, "After the score cuts"),
+            "final": (full, "Full selection")}
+
+
+STAGES = stages_for()
 
 def _sp(col):
     """Single-photon-tagger column, NaN (not drawn) where the tagger did not run."""
@@ -105,6 +108,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("trk1_len", lambda d: d.trk1_len.fillna(0), np.arange(0, 201, 10), "longest track (none: 0) [cm]"),
     ("reco_Enu", "kine_reco_Enu", np.arange(0, 3001, 150), "reco neutrino energy [MeV]"),
     ("numu_score", "numu_score", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score"),
+    ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score (round3af)"),
     ("nue_score", "nue_score", np.arange(-15.5, 17.6, 1.0), "Wire-Cell νe score"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),
@@ -246,7 +250,11 @@ def main():
     ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
                     help="stages drawn without on-beam data (default: none)")
     ap.add_argument("--variables", nargs="+", help="subset of VARIABLES names (default: all)")
+    ap.add_argument("--chain", default="presel+uboone", choices=list(cuts.CHAIN_SCORES),
+                    help="selection (cuts.CHAINS): presel+uboone for the shipped Wire-Cell BDT weights, "
+                         "presel+uboone_nov30 for productions with the new ones (Nov30 MC on)")
     args = ap.parse_args()
+    stages = stages_for(args.chain)
 
     os.makedirs(args.outdir, exist_ok=True)
 
@@ -259,7 +267,7 @@ def main():
     lines = [norm_line,
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
     for stage in args.stages:
-        chain, title = STAGES[stage]
+        chain, title = stages[stage]
         m, o, d = (df[cuts.passes(df, chain)] for df in (mc, off, on))
         blind = stage in args.blind
         pred = len(m) * sc_mc + len(o) * sc_off

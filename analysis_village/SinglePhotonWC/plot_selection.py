@@ -187,6 +187,22 @@ SEQUENTIAL = [
 SIG_BKG = [("signal", "#2a78d6"), ("background", "#a3a29d")]
 
 
+def use_chain(name):
+    """Point SCORES, SEQUENTIAL and LAB at the thresholds (and numu score column) of cuts.CHAINS[name]."""
+    th, numu = cuts.CHAIN_SCORES[name]
+    col = {"wc_numu": numu}
+    thr = {"wc_numu": th["wc_numu"], "ub_numu": th["ub_numu"], "ub_other": th["ub_other"], "ub_ncpi0": th["ub_ncpi0"],
+           "wc_nue": th["wc_nue"]}
+    new = [(c, col.get(c, v), lab, b, thr.get(c, t), sense) for c, v, lab, b, t, sense in SCORES]
+    SEQUENTIAL[:] = [new[[x[0] for x in SCORES].index(x[0])] if x[0] in thr else x for x in SEQUENTIAL]
+    SCORES[:] = new
+    LAB.update({"wc_numu": "WC νμ\nscore < %g" % th["wc_numu"], "ub_other": "uB other\nBDT > %g" % th["ub_other"],
+                "wc_nue": "WC νe\nscore < %g" % th["wc_nue"]})
+    if th.get("ub_numu") is not None:
+        LAB["ub_numu"] = "uB νμ\nBDT > %g" % th["ub_numu"]
+    return cuts.CHAINS[name]
+
+
 def signal_scale(smax, bmax):
     """1, 2, 5, 10, ... so the signal peak reaches about half the background
     peak on a linear axis."""
@@ -201,7 +217,7 @@ def plot_sequential(w, chain, sc, pot, out):
     """Each cut's variable for the candidates that passed every earlier cut,
     signal and background stacked; the title gives what the cut removes."""
     names = list(chain)
-    seq = [x for x in SEQUENTIAL if x[0] in chain]
+    seq = sorted([x for x in SEQUENTIAL if x[0] in chain], key=lambda x: names.index(x[0]))   # in cut order (stable: fv wall, cathode)
     nrow = -(-(len(seq) + 1) // 4)   # one extra panel for the legend
     fig, axs = plt.subplots(nrow, 4, figsize=(30, 5.7 * nrow))
     axs = axs.ravel()
@@ -513,11 +529,14 @@ def main():
     ap.add_argument("--cache", help="directory for the loaded candidates (read if present, else written)")
     ap.add_argument("--data-pot", type=float, nargs="*", default=[6e20],
                     help="exposures for the expected data statistics in final_frac_uncertainty.png")
+    ap.add_argument("--chain", default="presel+uboone", choices=list(cuts.CHAIN_SCORES),
+                    help="selection (cuts.CHAINS): presel+uboone for the shipped Wire-Cell BDT weights, "
+                         "presel+uboone_nov30 for productions with the new ones (Nov30 MC on)")
     ap.add_argument("-j", "--nproc", type=int, help="worker processes (default: up to 8)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)
     w, m, pot = load_cached(args.inputs, args.uboone_bdt, args.cache, args.nproc)
-    chain, sc = cuts.CHAINS["presel+uboone"], 1e20 / pot
+    chain, sc = use_chain(args.chain), 1e20 / pot
     sel = w[cuts.passes(w, chain)]
     wgt = cutflow.load_weights(args.inputs, keep=pd.MultiIndex.from_frame(sel.reset_index()[cutflow.NU_KEY]),
                                nproc=args.nproc)
