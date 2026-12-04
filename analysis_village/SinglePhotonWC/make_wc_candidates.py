@@ -15,6 +15,7 @@ Columns:
   * T_segment / T_rec_charge counts and lengths
   * track particles by length and dQ/dx (see _tracks): the longest track,
     the longest muon-labelled one, and the longest MIP-like ones
+  * q_wall_dist_<wall>, q_min_wall_dist: the candidate's charge points nearest each AV wall (see _containment)
   * leading EM shower from its charge points (see _shower_geom): start,
     axis, shw1_back_dist (back along the axis to the AV boundary; short for
     a photon entering from outside), vtx_other_q, other_q_frac, and shape:
@@ -223,6 +224,26 @@ def _shower_shape(p, q, vtx):
     return a68, sv[1] / sv[0], _two_lobes(d[m] / r[m][:, None], q[m])
 
 
+WALLS = ["upstream", "downstream", "bottom", "top", "anode"]
+
+
+def _containment(f, D):
+    """The candidate's T_rec_charge points against the active-volume walls [cm], NaN without points:
+    q_wall_dist_<wall> the distance of the nearest point to that wall (upstream z = 0, downstream, bottom y,
+    top, anode: the nearer of the two x walls; negative outside), q_min_wall_dist the smallest of them."""
+    ch = wc.make_wc_chargedf(f, ["x", "y", "z", "nu_index"]).reset_index("row", drop=True)
+    ch = ch[ch.nu_index >= 0]
+    g = ch.groupby([ch.index, ch.nu_index.to_numpy()])
+    lo, hi = g.min(), g.max()
+    b = cuts.ACTIVE_VOLUME
+    T = pd.DataFrame({"upstream": lo.z - b["z"][0], "downstream": b["z"][1] - hi.z, "bottom": lo.y - b["y"][0],
+                      "top": b["y"][1] - hi.y, "anode": np.minimum(lo.x - b["x"][0], b["x"][1] - hi.x)})[WALLS]
+    T["min"] = T.min(axis=1)
+    T.columns = ["q_wall_dist_" + c for c in WALLS] + ["q_min_wall_dist"]
+    T.index = T.index.set_names(LEVELS)
+    return T.reindex(D.index)
+
+
 def _shower_geom(f, D):
     """Leading EM shower geometry from the T_rec_charge points mapped to it
     through T_segment, plus the candidate charge outside it: vtx_other_q
@@ -383,4 +404,4 @@ def make_wc_candidate_df(f):
     D = D.join(b)
 
     D = D.join(_particles(f, D.index)).join(_pf(f, D.index)).join(_segments(f, D.index)).join(_charge(f, D.index))
-    return D.join(_shower_geom(f, D)).join(_tracks(f, D))
+    return D.join(_shower_geom(f, D)).join(_tracks(f, D)).join(_containment(f, D))

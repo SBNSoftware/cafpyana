@@ -110,6 +110,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
     ("nu_z", "nu_z", np.linspace(0, 500, 21), "reco vertex z [cm]"),
     # the front 50 cm of the FV (it starts FV_INSET into the AV); the rest of the vertices are not drawn
+    ("q_min_wall_dist", "q_min_wall_dist", np.linspace(-10, 190, 21), "candidate charge nearest the AV walls [cm]"),
     ("nu_z_front", "nu_z", np.linspace(cuts.FV_INSET, cuts.FV_INSET + 50, 21), "reco vertex z, front 50 cm of the FV [cm]"),
 ] + [   # the same in slices of the vertex y
     ("nu_z_front_y%+d_%+d" % (lo, hi), _z_in_y(lo, hi), np.linspace(cuts.FV_INSET, cuts.FV_INSET + 50, 21),
@@ -154,7 +155,7 @@ assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z", "nu_z_front"] + ["nu_z_front_y%+d_%+d" % s for s in Y_SLICES], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
                  "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
                  "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"],
-                 "no_second_em": ["n_vis_em"], "back_traced": ["shw_back_dist"]}
+                 "no_second_em": ["n_vis_em"], "contained": ["q_min_wall_dist"], "back_traced": ["shw_back_dist"]}
 
 
 def selection_variables(chain_name=cuts.DEFAULT_CHAIN):

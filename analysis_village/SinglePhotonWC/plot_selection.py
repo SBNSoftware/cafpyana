@@ -272,7 +272,7 @@ def plot_sequential(w, chain, sc, pot, out):
 
 LAB = {   # stage labels of the eff / purity and composition plots
     "wc_valid": "WC output\n(true ν)", "all candidates": "all WC\ncandidates",
-    "fv": "FV 10 cm\n= end of presel.", "wc_numu": "WC νμ\nscore < %g" % cuts.WC_NUMU_SCORE_MAX,
+    "fv": "FV 10 cm\n= end of presel.", "contained": "contained", "wc_numu": "WC νμ\nscore < %g" % cuts.WC_NUMU_SCORE_MAX,
     "ub_numu": "uB νμ\nBDT > %g" % cuts.UB_NUMU_MIN, "ub_other": "uB other\nBDT > %g" % cuts.UB_OTHER_MIN,
     "ub_ncpi0": "uB NC π⁰\nBDT > %g" % cuts.UB_NCPI0_MIN, "narrow_shower": "shower angle\n< %g°" % cuts.SHOWER_A68_MAX,
     "shower_e_max": "shower E\n< %d MeV" % cuts.SHOWER_E_MAX, "shower_e": "shower E\n%d–%d MeV" % (cuts.SHOWER_E_MIN, cuts.SHOWER_E_MAX), "wc_nue": "WC νe\nscore < %g" % cuts.WC_NUE_SCORE_MAX,

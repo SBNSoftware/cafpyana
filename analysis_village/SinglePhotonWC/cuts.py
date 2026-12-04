@@ -168,10 +168,27 @@ def fv_cut(df):
     return (df.has_vertex == 1) & reco_in_fv(df)
 
 
+# All of the candidate's charge inside the FV walls: keeps the selection away from the edges, where the Nov30
+# taggers use different measured boundaries for data and MC (curved FV, d50). Dataframes made before
+# q_min_wall_dist fall back to Wire-Cell's match_isFC (its own boundary, a few cm from the walls).
+CONTAIN_INSET = FV_INSET   # cm
+_warned = set()
+
+
+def charge_contained(df):
+    """All of the candidate's charge >= CONTAIN_INSET from the AV walls (not the truth-level contained())."""
+    if "q_min_wall_dist" in df:
+        return df.q_min_wall_dist >= CONTAIN_INSET
+    if "charge_contained" not in _warned:
+        print("Warning: no q_min_wall_dist (dataframes before it): containment from match_isFC")
+        _warned.add("charge_contained")
+    return df.match_isFC == 1
+
+
 PRESELECTION = {
     "wc_valid": lambda df: df.wc_valid == 1,
     "fv": fv_cut,
-}
+}   # charge_contained: not applied yet (which walls is open; the 10 cm all-wall version keeps ~36% of the signal)
 
 
 # --- MicroBooNE reference selection (microboone_single_photon_selection.yaml)
