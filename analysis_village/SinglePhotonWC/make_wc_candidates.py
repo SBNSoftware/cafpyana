@@ -10,7 +10,7 @@ Columns:
   * T_kine particles connected to the candidate (kine_energy_included ==
     1): counts per PID and leading energies; the unclear-link leftovers
     apart (n_unclear, E_unclear, E_em_unclear_1); E_em_all_2 is the second
-    EM energy over both
+    EM energy over both, n_vis_em the EM particles above SECOND_EM_MAX over both
   * pf_*: e/gamma counts from the particle-flow tree (MC only, see _pf)
   * T_segment / T_rec_charge counts and lengths
   * track particles by length and dQ/dx (see _tracks): the longest track,
@@ -68,6 +68,8 @@ def _particles(f, index):
     for name, code in PID.items():
         T["n_" + name] = _by_nu(conn & (pdg == code)).sum()
     T["n_unclear"] = _by_nu(~conn).sum()
+    # visible EM showers: every EM particle above the SP tagger's shower threshold, attached or not (no_second_em)
+    T["n_vis_em"] = _by_nu((pdg == 11) & (E > cuts.SECOND_EM_MAX)).sum()
     T = T.fillna(0).astype(int)
     T["E_unclear"] = _by_nu(E.where(~conn, 0)).sum().reindex(index).fillna(0)
 

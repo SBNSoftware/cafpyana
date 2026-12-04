@@ -77,7 +77,10 @@ def _sp(col):
 
 def _n_vis_em(d):
     """EM showers above SECOND_EM_MAX in the candidate, attached or not (as no_second_em), capped at 2: the
-    leading one from E_em_1 / E_em_unclear_1, the second from E_em_all_2 (E_em_2 in older dataframes)."""
+    n_vis_em column, else (older dataframes) the leading one from E_em_1 / E_em_unclear_1 and the second
+    from E_em_all_2 (E_em_2)."""
+    if "n_vis_em" in d:
+        return np.minimum(d.n_vis_em, 2)
     lead = np.fmax(d.E_em_1, d.E_em_unclear_1) if "E_em_unclear_1" in d else d.E_em_1
     second = d.E_em_all_2 if "E_em_all_2" in d else d.E_em_2
     return (lead.fillna(0) > cuts.SECOND_EM_MAX).astype(int) + (second.fillna(0) > cuts.SECOND_EM_MAX).astype(int)
