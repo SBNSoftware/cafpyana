@@ -24,13 +24,14 @@ import os
 import numpy as np
 
 
-def entry(name, label, stage, title, edges, data, groups, mcstat, cov_fx, cov_det):
+def entry(name, label, stage, title, edges, data, groups, mcstat, cov_fx, cov_det, logy=False):
     """One plot's numbers. groups: [(label, colour, counts per bin)], stacked in this order (the last on top);
-    mcstat: MC + off-beam statistical variance per bin; cov_fx / cov_det: flux + xsec / detector covariance."""
+    mcstat: MC + off-beam statistical variance per bin; cov_fx / cov_det: flux + xsec / detector covariance;
+    logy: log y axis for the distribution."""
     f = lambda a: np.round(np.asarray(a, float), 6).tolist()
     return dict(name=name, label=label, stage=stage, title=title, edges=f(edges), data=f(data),
                 groups=[dict(label=l, color=c, counts=f(n)) for l, c, n in groups],
-                mcstat=f(mcstat), cov_fx=f(cov_fx), cov_det=f(cov_det))
+                mcstat=f(mcstat), cov_fx=f(cov_fx), cov_det=f(cov_det), logy=bool(logy))
 
 
 def write_html(entries, path):
@@ -147,13 +148,17 @@ function draw() {
   const band = p.map((_, i) => Math.sqrt((o.mcstat ? e.mcstat[i] : 0) + (o.fx ? e.cov_fx[i][i] : 0) + (o.det ? e.cov_det[i][i] : 0)) * k);
   const panels = [{ y0: 20, y1: 330 }, { y0: 350, y1: 440 }, { y0: 460, y1: 590 }];
   // main panel
-  const ymax = 1.15 * Math.max(...p.map((v, i) => v * k + band[i]), ...e.data.map(v => v + Math.sqrt(v)), 1e-9);
-  const Y = v => panels[0].y1 - v / ymax * (panels[0].y1 - panels[0].y0);
+  const top = Math.max(...p.map((v, i) => v * k + band[i]), ...e.data.map(v => v + Math.sqrt(v)), 1e-9);
+  const pos = [...p.map(v => v * k), ...e.data].filter(v => v > 0);
+  const ymin = e.logy ? Math.pow(10, Math.floor(Math.log10((pos.length ? Math.min(...pos) : 1) / 2))) : 0, ymax = e.logy ? 3 * top : 1.15 * top;
+  const Y = e.logy ? v => panels[0].y1 - (Math.log10(Math.max(v, ymin)) - Math.log10(ymin)) / (Math.log10(ymax) - Math.log10(ymin)) * (panels[0].y1 - panels[0].y0)
+                   : v => panels[0].y1 - v / ymax * (panels[0].y1 - panels[0].y0);
   for (let i = 0; i < nb; i++) {
     let base = 0;
     for (const g of e.groups) { const v = g.counts[i] * k; if (v > 0) el("rect", { x: X(e.edges[i]), y: Y(base + v), width: X(e.edges[i + 1]) - X(e.edges[i]), height: Y(base) - Y(base + v), fill: g.color, stroke: "#fff", "stroke-width": 0.5 }, svg); base += v; }
     if (p[i] > 0) el("rect", { x: X(e.edges[i]), y: Y(p[i] * k + band[i]), width: X(e.edges[i + 1]) - X(e.edges[i]), height: Y(Math.max(p[i] * k - band[i], 0)) - Y(p[i] * k + band[i]), fill: "url(#hatch)", stroke: "none" }, svg);
     const cx = (X(e.edges[i]) + X(e.edges[i + 1])) / 2, s = Math.sqrt(e.data[i]);
+    if (e.logy && !(e.data[i] > 0)) continue;   // no point for an empty bin on the log axis
     el("line", { x1: cx, x2: cx, y1: Y(e.data[i] + s), y2: Y(Math.max(e.data[i] - s, 0)), stroke: "#000", "stroke-width": 1.5 }, svg);
     el("circle", { cx, cy: Y(e.data[i]), r: 3.5, fill: "#000" }, svg);
   }
@@ -193,7 +198,8 @@ function draw() {
   }
   for (const pn of panels) el("rect", { x: L, y: pn.y0, width: R - L, height: pn.y1 - pn.y0, fill: "none", stroke: "#000", "stroke-width": 1.5 }, svg);
   for (const t of niceTicks(e.edges[0], e.edges[e.edges.length - 1], 10)) { el("line", { x1: X(t), x2: X(t), y1: panels[2].y1, y2: panels[2].y1 + 5, stroke: "#000" }, svg); el("text", { x: X(t), y: panels[2].y1 + 18, "text-anchor": "middle" }, svg, t); }
-  for (const t of niceTicks(0, ymax, 5)) { el("line", { x1: L - 5, x2: L, y1: Y(t), y2: Y(t), stroke: "#000" }, svg); el("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, svg, fmt(t, t < 10 ? 1 : 0)); }
+  const yt = e.logy ? Array.from({ length: Math.floor(Math.log10(ymax)) - Math.log10(ymin) + 1 }, (_, j) => ymin * Math.pow(10, j)) : niceTicks(0, ymax, 5);
+  for (const t of yt) { el("line", { x1: L - 5, x2: L, y1: Y(t), y2: Y(t), stroke: "#000" }, svg); el("text", { x: L - 8, y: Y(t) + 4, "text-anchor": "end" }, svg, e.logy ? (t >= 1 && t < 1e4 ? String(t) : t.toExponential(0)) : fmt(t, t < 10 ? 1 : 0)); }
   for (const t of [0.5, 1, 1.5]) el("text", { x: L - 8, y: Yr(t) + 4, "text-anchor": "end" }, svg, t);
   for (const t of niceTicks(lo, hi, 3)) el("text", { x: L - 8, y: Yc(t) + 4, "text-anchor": "end" }, svg, fmt(t, 1));
   el("text", { x: (L + R) / 2, y: 625, "text-anchor": "middle" }, svg, e.label);

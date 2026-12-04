@@ -96,6 +96,7 @@ def _mip(col):
 
 
 MAX_BINS = 20   # per variable: the selected MC sample is small
+LOG_Y = {"nue_score"}   # variables drawn with a log y axis (nue_score: the -15 "tagger not run" spike)
 VARIABLES = [   # name, column or function of the candidate frame, bins, axis label; NaN entries are not drawn
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
     ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
@@ -283,14 +284,19 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         r.errorbar(c[ok], n_on[ok] / pred[ok], yerr=np.sqrt(n_on[ok]) / pred[ok], xerr=w_bin[ok], fmt="o", color="k", ms=4)
         bins_out = chi2_explorer.entry(name, label, stage, title + (", shape only" if area_norm else ""), bins, n_on,
                                        [(lab, col, np.histogram(x, bins, weights=w_)[0]) for lab, col, x, w_ in zip(labels, colors, stacks, weights)],
-                                       var_pred, cov_fx, cov_det)
+                                       var_pred, cov_fx, cov_det, logy=name in LOG_Y)
     rel = np.where(pred > 0, err / np.maximum(pred, 1e-9), 0)
     r.fill_between(bins, np.r_[1 - rel, 1 - rel[-1]], np.r_[1 + rel, 1 + rel[-1]], step="post", color="#c9c8c3", alpha=0.6, linewidth=0)
     r.axhline(1, color="k", lw=1); r.set_ylim(0, 2); r.set_ylabel("data / pred.")
     r.set_xlabel(label)
     a.set_ylabel("area-normalised" if area_norm and blind else
                  "candidates / bin" if area_norm else "candidates / bin")
-    a.set_ylim(bottom=0)
+    if name in LOG_Y:
+        pos = np.r_[pred[pred > 0], n_on[n_on > 0] if not blind else []]
+        a.set_yscale("log")
+        a.set_ylim(10 ** np.floor(np.log10(pos.min() / 2)) if len(pos) else 0.1, 3 * pos.max() if len(pos) else 10)
+    else:
+        a.set_ylim(bottom=0)
     h, l = a.get_legend_handles_labels()
     a.legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)   # stack order
     a.set_title("%s%s%s" % (title, ", shape only" if area_norm else "", note), loc="left", fontsize=fs(13),
