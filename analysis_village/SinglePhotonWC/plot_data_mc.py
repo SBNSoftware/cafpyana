@@ -124,7 +124,7 @@ assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z"], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
                  "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
                  "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"], "em_showers": ["n_em"],
-                 "no_second_em": ["E_em_2"], "back_traced": ["shw_back_dist"]}
+                 "back_traced": ["shw_back_dist"]}   # no_second_em: not plotted (a multiplicity veto at the SP threshold)
 
 
 def selection_variables(chain_name=cuts.DEFAULT_CHAIN):
