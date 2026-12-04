@@ -351,13 +351,14 @@ def plot_composition(t, pot, out):
 
 UNC_STYLE = {   # component: colour, line style, width
     "total": ("#1f1f1e", "-", 3), "flux": ("#2a78d6", "-", 2), "genie": ("#eb6834", "-", 2), "g4": ("#1baf7a", "-", 2),
-    "MC stat": ("#7f5bd5", "--", 2), "data stat": ("#a3a29d", ":", 2),
+    "detector": ("#a05a2c", "-", 2), "MC stat": ("#7f5bd5", "--", 2), "data stat": ("#a3a29d", ":", 2),
 }
 
 
 def frac_uncertainty(sel, wgt, pot, data_pot, bins=ENERGY_BINS):
     """Fractional uncertainty on the selected rate per shw_sp_energy bin and
-    integrated ("all" row): systematic groups (wgt may be None), MC
+    integrated ("all" row): systematic groups (wgt may be None) and the
+    detector placeholder (cutflow.DETSYS_FRAC, in "syst"), MC
     statistics, total (both in quadrature) and the data statistics at each
     of data_pot."""
     b = pd.cut(sel.shw_sp_energy, bins, right=False, labels=False)
@@ -369,6 +370,8 @@ def frac_uncertainty(sel, wgt, pot, data_pot, bins=ENERGY_BINS):
         bins_syst = cutflow.syst_unc(sel[ok], wgt, b[ok].astype(int))
         all_syst = cutflow.syst_unc(sel[ok], wgt, pd.Series("all", index=sel[ok].index))
         U = U.join(pd.concat([bins_syst, all_syst]).drop(columns="n"))
+    U["detector"] = cutflow.DETSYS_FRAC
+    U["syst"] = np.sqrt(U.get("syst", 0) ** 2 + U.detector ** 2)
     U["MC stat"] = 1 / np.sqrt(U.n.replace(0, np.nan))
     U["total"] = np.sqrt(U.get("syst", 0) ** 2 + U["MC stat"] ** 2)
     for dp in data_pot:
@@ -380,7 +383,7 @@ def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(6e20,), bins=U
     sel = w[cuts.passes(w, chain)]
     U = frac_uncertainty(sel, wgt, pot, data_pot, bins)
     fig, ax = plt.subplots(figsize=(11, 8.5))
-    comps = [c for c in ["total", "flux", "genie", "g4", "MC stat"] if c in U] + [c for c in U if c.startswith("data stat")]
+    comps = [c for c in ["total", "flux", "genie", "g4", "detector", "MC stat"] if c in U] + [c for c in U if c.startswith("data stat")]
     for i, c in enumerate(comps):
         col, ls, lw = UNC_STYLE.get(c, UNC_STYLE["data stat"])
         name = {"total": "total (syst. ⊕ MC stat.)" if "syst" in U else "total (MC stat. only)",
@@ -393,7 +396,7 @@ def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(6e20,), bins=U
     ax.set_ylim(0, None)
     ax.set_xlabel("reco energy of the counted shower, shw_sp_energy [MeV]")
     ax.set_ylabel("fractional uncertainty [%]")
-    ax.set_title("Uncertainty on the selected rate after the full selection (%d MC candidates)%s" % (len(sel), "" if "syst" in U else
+    ax.set_title("Uncertainty on the selected rate after the full selection (%d MC candidates)%s" % (len(sel), "" if "flux" in U else
                  ": no systematic weights in the inputs"), fontsize=fs(10), loc="left")
     ax.legend(frameon=False, fontsize=fs(9), loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=1)
     fig.tight_layout()

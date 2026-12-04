@@ -6,7 +6,7 @@ others or all of VARIABLES) and each selection stage in STAGES: on-beam
 data (points, Poisson errors) over the prediction, stacked by truth category
 (MC, scaled to the on-beam POT) plus off-beam data (scaled to the on-beam
 spills), with the prediction's uncertainty (MC statistics, flux and cross
-section (GENIE) weights) as a hatched band and a data / prediction ratio
+section (GENIE) weights, a 3% MC normalisation as a detector placeholder) as a hatched band and a data / prediction ratio
 panel; chi2 with the full flux + cross-section covariance, and its p-value.
 The x range is cut to the bins the stage's MC fills; no under/overflow bins,
 the number of entries outside each range is printed. Linear axes.
@@ -225,12 +225,16 @@ def trim_bins(bins, x):
 
 
 def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, out, blind, area_norm=False, W=None):
-    """W: (aligned weight array, its columns) of the SYST knobs for the rows of mc, or None (MC statistics only)."""
+    """W: (aligned weight array, its columns) of the SYST knobs for the rows of mc, or None (MC statistics
+    only); with W also the cutflow.DETSYS_FRAC normalisation on the MC (detector placeholder)."""
     x_mc = values(mc, var); x_off = values(off, var)
     fin = np.isfinite(x_mc)
     bins = trim_bins(bins, x_mc[fin])   # the x range from the MC of the stage
     cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(fin, np.searchsorted(bins, np.nan_to_num(x_mc), "right") - 1, -1),
                                          len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
+    if W is not None and not area_norm:   # detector placeholder: MC normalisation (no shape information, so not with area_norm)
+        h = np.histogram(x_mc[fin], bins)[0] * sc_mc
+        cov = cov + cutflow.DETSYS_FRAC ** 2 * np.outer(h, h)
     mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
     stacks, weights, labels, colors = [], [], [], []
     for lab, cats, col in ENERGY_GROUPS:   # the slide groups of the final shower-energy plot
@@ -255,7 +259,8 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
                    facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0,
-                   label="MC stat. + flux + xsec unc." if W is not None else "MC stat. unc.")
+                   label=("MC stat. + flux + xsec unc." if area_norm else "MC stat. + flux + xsec + det. unc.")
+                   if W is not None else "MC stat. unc.")
     c = 0.5 * (bins[1:] + bins[:-1]); w_bin = np.diff(bins) / 2
     if blind:
         note = " (blinded)"
