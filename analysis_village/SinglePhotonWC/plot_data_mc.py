@@ -5,9 +5,11 @@ For each variable the selection cuts on (selection_variables; --variables for
 others or all of VARIABLES) and each selection stage in STAGES: on-beam
 data (points, Poisson errors) over the prediction, stacked by truth category
 (MC, scaled to the on-beam POT) plus off-beam data (scaled to the on-beam
-spills), with the prediction's statistical uncertainty as a hatched band and a
-data / prediction ratio panel. No under/overflow bins; the number of entries
-outside each range is printed. Linear axes.
+spills), with the prediction's uncertainty (MC statistics, flux and cross
+section (GENIE) weights) as a hatched band and a data / prediction ratio
+panel; chi2 with the full flux + cross-section covariance, and its p-value.
+The x range is cut to the bins the stage's MC fills; no under/overflow bins,
+the number of entries outside each range is printed. Linear axes.
 
 Normalisation, read from the dataframes (as analysis_village/gump/loaddf.py):
   MC        on-beam POT / MC POT. MC POT: histpotdf. On-beam POT: the sum of
@@ -43,12 +45,14 @@ import sys
 
 import numpy as np
 import pandas as pd
+from scipy import stats
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, dfio  # noqa: E402
+from analysis_village.SinglePhotonWC import cutflow  # noqa: E402
 from analysis_village.SinglePhotonWC.cutflow import add_numu_score, load as load_mc, numu_keys  # noqa: E402
 from analysis_village.SinglePhotonWC.plot_selection import ENERGY_GROUPS, fs  # noqa: E402
 
@@ -201,9 +205,26 @@ def values(df, var):
     return np.asarray(var(df) if callable(var) else df[var], dtype=float)
 
 
-def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, out, blind, area_norm=False):
+SYST = ("flux", "genie")   # systematic groups in the band and the chi2 (cutflow.syst_group)
+
+
+def trim_bins(bins, x):
+    """bins cut down to the ones from the bin holding min(x) to the one holding max(x) (x in range)."""
+    x = x[(x >= bins[0]) & (x < bins[-1])]
+    if not len(x):
+        return bins
+    i0 = np.searchsorted(bins, x.min(), "right") - 1
+    return bins[i0:np.searchsorted(bins, x.max(), "right") + 1]
+
+
+def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, out, blind, area_norm=False, W=None):
+    """W: (aligned weight array, its columns) of the SYST knobs for the rows of mc, or None (MC statistics only)."""
     x_mc = values(mc, var); x_off = values(off, var)
-    fin = np.isfinite(x_mc); mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
+    fin = np.isfinite(x_mc)
+    bins = trim_bins(bins, x_mc[fin])   # the x range from the MC of the stage
+    cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(fin, np.searchsorted(bins, np.nan_to_num(x_mc), "right") - 1, -1),
+                                         len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
+    mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
     stacks, weights, labels, colors = [], [], [], []
     for lab, cats, col in ENERGY_GROUPS:   # the slide groups of the final shower-energy plot
         col = OTHER_COLOR if col == OFFBEAM_COLOR else col   # keep "other" apart from the off-beam grey
@@ -218,15 +239,16 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         x_on = values(on, var); x_on = x_on[np.isfinite(x_on)]; n_on = np.histogram(x_on, bins)[0]
     if area_norm:   # scale the prediction to the data total (blinded: to unit area)
         k = (n_on.sum() if not blind else 1.0) / max(pred.sum(), 1e-12)
-        weights = [w_ * k for w_ in weights]; pred = pred * k; var_pred = var_pred * k ** 2
-    err = np.sqrt(var_pred)
+        weights = [w_ * k for w_ in weights]; pred = pred * k; var_pred = var_pred * k ** 2; cov = cov * k ** 2
+    err = np.sqrt(var_pred + np.diag(cov))
     n_out = int(((x_mc < bins[0]) | (x_mc >= bins[-1])).sum() + ((x_off < bins[0]) | (x_off >= bins[-1])).sum())
 
     fig, (a, r) = plt.subplots(2, 1, figsize=(14, 8), sharex=True, gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05))
     note = ""
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
-                   facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0, label="MC stat. unc.")
+                   facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0,
+                   label="MC stat. + flux + xsec unc." if W is not None else "MC stat. unc.")
     c = 0.5 * (bins[1:] + bins[:-1]); w_bin = np.diff(bins) / 2
     if blind:
         note = " (blinded)"
@@ -235,8 +257,12 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         n_out += int(((x_on < bins[0]) | (x_on >= bins[-1])).sum())
         a.errorbar(c, n_on, yerr=np.sqrt(n_on), xerr=w_bin, fmt="o", color="k", ms=5, label="on-beam data")
         ok = pred > 0
-        chi2 = np.sum(((n_on - pred) ** 2 / np.maximum(n_on + var_pred, 1e-9))[ok])
-        note = "      data / pred. %.2f, χ²/ndf %.0f / %d" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum())
+        # data and MC statistics on the diagonal, the flux + xsec covariance in full
+        C = np.diag(np.maximum(n_on + var_pred, 1e-9)) + cov
+        d = (n_on - pred)[ok]
+        chi2 = float(d @ np.linalg.pinv(C[np.ix_(ok, ok)]) @ d)
+        note = "      data / pred. %.2f, χ²/ndf %.0f / %d, p = %.2g" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum(),
+                                                                       stats.chi2.sf(chi2, ok.sum()))
         r.errorbar(c[ok], n_on[ok] / pred[ok], yerr=np.sqrt(n_on[ok]) / pred[ok], xerr=w_bin[ok], fmt="o", color="k", ms=4)
     rel = np.where(pred > 0, err / np.maximum(pred, 1e-9), 0)
     r.fill_between(bins, np.r_[1 - rel, 1 - rel[-1]], np.r_[1 + rel, 1 + rel[-1]], step="post", color="#c9c8c3", alpha=0.6, linewidth=0)
@@ -268,6 +294,7 @@ def main():
     ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
                     help="stages drawn without on-beam data (default: none)")
     ap.add_argument("--variables", nargs="+", help="VARIABLES names, or all (default: the variables the --chain cuts act on)")
+    ap.add_argument("--no-syst", action="store_true", help="MC statistics only in the band and the chi2 (no wgt table read)")
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
                     help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
                          "presel+uboone for productions with the shipped weights" % cuts.DEFAULT_CHAIN)
@@ -277,6 +304,15 @@ def main():
     os.makedirs(args.outdir, exist_ok=True)
 
     mc, _, pot_mc = load_mc(args.mc, UBOONE_BDT_DIR, nproc=args.nproc)
+    mc = mc[cuts.passes(mc, cuts.PRESELECTION)]   # every stage starts with it
+    W = None
+    if not args.no_syst:
+        wgt = cutflow.load_weights(args.mc, keep=pd.MultiIndex.from_frame(mc.reset_index()[cutflow.NU_KEY].fillna(-1).astype(int)),
+                                   nproc=args.nproc, groups=SYST)
+        if wgt is None:
+            print("no wgt / slimwgt table in the MC: MC statistics only")
+        else:
+            a = cutflow.align_weights(mc, wgt); W = (a.to_numpy(np.float32), a.columns); del wgt, a
     on, pot_on, _ = load_data(args.onbeam, args.nproc)
     off, _, gates_off = load_data(args.offbeam, args.nproc)
     sc_mc, sc_off, norm_line = normalisation(mc, on, off, pot_mc, pot_on, gates_off, args.area_norm, args.offbeam_frac)
@@ -287,7 +323,9 @@ def main():
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
     for stage in args.stages:
         chain, title = stages[stage]
-        m, o, d = (df[cuts.passes(df, chain)] for df in (mc, off, on))
+        keep = cuts.passes(mc, chain).to_numpy()
+        m, o, d = mc[keep], off[cuts.passes(off, chain)], on[cuts.passes(on, chain)]
+        Wm = None if W is None else (W[0] if keep.all() else W[0][keep], W[1])
         blind = stage in args.blind
         pred = len(m) * sc_mc + len(o) * sc_off
         lines.append("%-7s MC %8.1f (signal %.1f)  off-beam %8.1f  prediction %8.1f  on-beam %s" % (
@@ -297,7 +335,7 @@ def main():
             if not callable(var) and var not in mc:
                 print("skip %s: column %s not in the MC dataframe" % (name, var))
                 continue
-            n_out = plot_one(name, var, bins, label, stage, title, m, o, d, sc_mc, sc_off, args.outdir, blind, args.area_norm)
+            n_out = plot_one(name, var, bins, label, stage, title, m, o, d, sc_mc, sc_off, args.outdir, blind, args.area_norm, Wm)
             if n_out:
                 print("%s %s: %d entries outside the range, not drawn" % (stage, name, n_out))
     open(os.path.join(args.outdir, "normalisation.txt"), "w").write("\n".join(lines) + "\n")

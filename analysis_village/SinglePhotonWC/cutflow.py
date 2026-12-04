@@ -80,10 +80,11 @@ WEIGHT_KEYS = ("wgt", "slimwgt")   # full / slim systematic weights, index as mc
 SYST_GROUPS = {"flux": "flux", "genie": "cross section (GENIE)", "g4": "hadron reinteractions (Geant4)"}
 
 
-def load_weights(inputs, keep=None, nproc=None):
+def load_weights(inputs, keep=None, nproc=None, groups=None):
     """The wgt table (else slimwgt) indexed like mcnu (NU_KEY), None if the
     inputs have neither. keep: an index of NU_KEY tuples to keep (rows are
-    selected per file, so the full table is never in memory)."""
+    selected per file, so the full table is never in memory); groups: keep
+    only the knobs of these syst_group()s."""
     files = dfio.expand_inputs(inputs)
     key = next((k for k in WEIGHT_KEYS if k in dfio.file_keys(files[0])), None)
     if key is None:
@@ -93,6 +94,8 @@ def load_weights(inputs, keep=None, nproc=None):
         if k != key:
             return d
         d.index = d.index.set_names(NU_KEY)
+        if groups is not None:
+            d = d.loc[:, [syst_group(n) in groups for n in d.columns.get_level_values(0)]]
         return d if keep is None else d[d.index.isin(keep)]
     frames, _ = dfio.load(files, keys=[key], nproc=nproc, select=select)
     print("systematic weights: '%s' table, %d neutrinos x %d weights" % (key, *frames[key].shape))
@@ -107,6 +110,42 @@ def syst_group(name):
     if "Geant4" in name:
         return "g4"
     return name
+
+
+def align_weights(sel, wgt):
+    """The wgt rows of the candidates sel, index as sel; candidates without a weight row (cosmics) weigh 1."""
+    W = wgt.reindex(pd.MultiIndex.from_frame(sel.reset_index()[NU_KEY].fillna(-1).astype(int))).fillna(1.0)
+    W.index = sel.index
+    return W
+
+
+def syst_cov(W, cols, b, nbins):
+    """Systematic covariance [candidates^2] between nbins bins: W the aligned
+    weights (align_weights, as an array; cols its columns), b each
+    candidate's bin (outside 0..nbins-1: not counted). Summed over the knobs,
+    each as in syst_unc: multisim universes (mean outer product), cv / ps1 /
+    ms1 (the larger shift), morph."""
+    from scipy import sparse
+    ok = (b >= 0) & (b < nbins)
+    M = sparse.csr_matrix((np.ones(ok.sum()), (b[ok], np.flatnonzero(ok))), shape=(nbins, len(b)))
+    N = np.asarray(M @ W, dtype=float)
+    nom = np.bincount(b[ok], minlength=nbins).astype(float)
+    C = np.zeros((nbins, nbins))
+    knob = cols.get_level_values(0)
+    for k in knob.unique():
+        i = np.flatnonzero(knob == k); sub = list(cols[i].get_level_values(1)); V = N[:, i]
+        if "cv" in sub:
+            cv = V[:, sub.index("cv")]
+            D = max((V[:, sub.index(t)] - cv for t in ("ps1", "ms1") if t in sub), key=lambda d: d @ d, default=None)
+        elif "morph" in sub:
+            D = V[:, sub.index("morph")] - nom
+        else:
+            U = V - nom[:, None]
+            C += U @ U.T / U.shape[1]
+            continue
+        if D is not None:
+            C += np.outer(D, D)
+    return C
 
 
 def syst_unc(sel, wgt, groups):
