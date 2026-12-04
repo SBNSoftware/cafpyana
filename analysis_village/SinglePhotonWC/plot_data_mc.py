@@ -103,7 +103,7 @@ def _mip(col):
     return lambda d: d[col] / DQDX_MIP
 
 
-MAX_BINS = 20   # per variable: the selected MC sample is small
+MAX_BINS = 15   # per variable: the selected MC sample is small (wider ranges: coarsened below)
 LOG_Y = {"nue_score"}   # variables drawn with a log y axis (nue_score: the -15 "tagger not run" spike)
 VARIABLES = [   # name, column or function of the candidate frame, bins, axis label; NaN entries are not drawn
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
@@ -143,13 +143,15 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("numu_score", "numu_score", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score"),
     ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af)"),
     ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af, no MC correction)"),
-    ("nue_score", "nue_score", np.arange(-15.5, 16.6, 2.0), "Wire-Cell νe score"),
+    ("nue_score", "nue_score", np.arange(-15.5, 14.6, 2.0), "Wire-Cell νe score"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),
     ("ub_ncpi0", "ub_ncpi0", np.arange(-3.0, 3.51, 0.5), "uB NC π⁰ BDT"),
     ("flash_pe", "flash_pe", np.linspace(0, 20000, 21), "matched flash PE"),
     ("flash_time", "flash_time_us", np.linspace(0, 2.5, 21), "matched flash time [µs]"),
 ]
+# more than MAX_BINS bins: MAX_BINS equal bins over the same range
+VARIABLES = [(n, v, b if len(b) - 1 <= MAX_BINS else np.linspace(b[0], b[-1], MAX_BINS + 1), l) for n, v, b, l in VARIABLES]
 assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 # the VARIABLES each cut of a chain acts on (wc_numu: the chain's numu score column, cuts.CHAIN_SCORES)
 CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z", "nu_z_front"] + ["nu_z_front_y%+d_%+d" % s for s in Y_SLICES], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
