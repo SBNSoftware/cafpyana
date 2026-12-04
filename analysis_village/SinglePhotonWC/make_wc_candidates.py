@@ -247,11 +247,12 @@ def _containment(f, D):
 def _shower_geom(f, D):
     """Leading EM shower geometry from the T_rec_charge points mapped to it
     through T_segment, plus the candidate charge outside it: vtx_other_q
-    (within VTX_RADIUS of the vertex) and other_q_frac (all), and its shape
-    (_shower_shape): shw1_a68, shw1_width, shw1_lobe_sep."""
+    (within VTX_RADIUS of the vertex) and other_q_frac (all), its shape
+    (_shower_shape): shw1_a68, shw1_width, shw1_lobe_sep, and shw1_q_frac_in_fv,
+    the share of its charge at least FV_INSET inside the AV walls."""
     cols = ["shw1_start_x", "shw1_start_y", "shw1_start_z", "shw1_dir_x", "shw1_dir_y", "shw1_dir_z",
             "shw1_back_dist", "shw1_start_vtx_dist", "shw1_npts", "vtx_other_q", "other_q_frac",
-            "shw1_a68", "shw1_width", "shw1_lobe_sep"]
+            "shw1_a68", "shw1_width", "shw1_lobe_sep", "shw1_q_frac_in_fv"]
     out = pd.DataFrame(np.nan, index=D.index, columns=cols)
     k = wc.make_wc_kineparticledf(f)
     em = k[(k.kine_particle_type.abs() == 11) & (k.kine_particle_is_shower == 1)]
@@ -274,6 +275,10 @@ def _shower_geom(f, D):
         near = np.linalg.norm(xyz - vtx, axis=1) < VTX_RADIUS
         out.loc[key, "vtx_other_q"] = q[near & ~sh].sum()
         out.loc[key, "other_q_frac"] = q[~sh].sum() / tot if tot > 0 else np.nan
+        qs = np.clip(q[sh], 0, None)
+        if qs.sum() > 0:   # the leading shower's charge at least FV_INSET inside the AV walls
+            inside = cuts.dist_to_active_boundary(*xyz[sh].T) >= cuts.FV_INSET
+            out.loc[key, "shw1_q_frac_in_fv"] = qs[inside].sum() / qs.sum()
         shape = _shower_shape(xyz[sh], q[sh], vtx) if sh.sum() >= SHAPE_MIN_POINTS else None
         if shape is not None:
             out.loc[key, ["shw1_a68", "shw1_width", "shw1_lobe_sep"]] = shape

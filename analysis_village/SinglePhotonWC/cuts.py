@@ -185,6 +185,15 @@ def charge_contained(df):
     return df.match_isFC == 1
 
 
+SHOWER_CONTAIN_MIN = 0.9   # share of the leading shower's charge >= FV_INSET inside the AV walls
+
+
+def shower_contained(df):
+    """shw1_q_frac_in_fv >= SHOWER_CONTAIN_MIN (needs dataframes with shw1_q_frac_in_fv). Not in any chain: on the
+    Nov8 selected events it keeps 80% of the signal and 87% of the background (350-1200 MeV: 77% / 91%)."""
+    return df.shw1_q_frac_in_fv >= SHOWER_CONTAIN_MIN
+
+
 PRESELECTION = {
     "wc_valid": lambda df: df.wc_valid == 1,
     "fv": fv_cut,
