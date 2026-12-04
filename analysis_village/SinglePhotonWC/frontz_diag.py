@@ -23,10 +23,10 @@ import numpy as np
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, dfio  # noqa: E402
 from analysis_village.SinglePhotonWC.cutflow import load as load_mc  # noqa: E402
-from analysis_village.SinglePhotonWC.plot_data_mc import (load_data, normalisation, ENERGY_GROUPS, _n_vis_em,  # noqa: E402
-                                                          Y_SLICES)
+from analysis_village.SinglePhotonWC.plot_data_mc import load_data, normalisation, ENERGY_GROUPS, _n_vis_em  # noqa: E402
 
 FRONT_END, REF_END = cuts.FV_INSET + 50, 250.0   # cm
+Y_SLICES = [(-190, -95), (-95, 0), (0, 95), (95, 190)]   # cm, the FV in y in four
 
 
 def col(c, fill=np.nan):

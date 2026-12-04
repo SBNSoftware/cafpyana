@@ -2,7 +2,7 @@
 """Data / MC comparisons for the single-photon selection (cuts.py).
 
 For each variable the selection cuts on (selection_variables; --variables for
-others or all of VARIABLES) and each selection stage in STAGES: on-beam
+others or all of VARIABLES), at the preselection: on-beam
 data (points, Poisson errors) over the prediction, stacked by truth category
 (MC, scaled to the on-beam POT) plus off-beam data (scaled to the on-beam
 spills), with the prediction's uncertainty (MC statistics, flux and cross
@@ -28,9 +28,6 @@ the POT / gate information: if hdr.pot or hdr.noffbeambnb is missing, the
 off-beam share of the prediction is fitted to the on-beam data at preselection
 (binned Poisson likelihood over FIT_VARIABLES, see fit_offbeam_fraction), or set with
 --offbeam-frac. Those fit variables are then not an independent check.
-
-Blinding: off by default; stages listed in --blind (e.g. --blind final) are
-drawn without on-beam data.
 
 Inputs: MC .df from configs/sp_mc.py (wc + mcnu + wcevt + wgt), data .df from
 configs/sp_data.py (wc + wcevt + hdr). The MicroBooNE BDT XMLs are read from
@@ -67,8 +64,8 @@ UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claud
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
 def stages_for(chain_name=cuts.DEFAULT_CHAIN):
-    """name: (cut chain, title): preselection and the full chain."""
-    return {"presel": (cuts.PRESELECTION, "Preselection"), "final": (cuts.CHAINS[chain_name], "Full selection")}
+    """name: (cut chain, title): the preselection only (after the full chain the samples are too small to say much)."""
+    return {"presel": (cuts.PRESELECTION, "Preselection")}
 
 
 STAGES = stages_for(cuts.DEFAULT_CHAIN)
@@ -89,14 +86,6 @@ def _n_vis_em(d):
     return (lead.fillna(0) > cuts.SECOND_EM_MAX).astype(int) + (second.fillna(0) > cuts.SECOND_EM_MAX).astype(int)
 
 
-def _z_in_y(lo, hi):
-    """nu_z of the candidates with lo <= nu_y < hi, NaN (not drawn) elsewhere."""
-    return lambda d: d.nu_z.where((d.nu_y >= lo) & (d.nu_y < hi))
-
-
-Y_SLICES = [(-190, -95), (-95, 0), (0, 95), (95, 190)]   # cm, the FV in y in four
-
-
 def _mip(col):
     """make_wc_candidates track dQ/dx (T_rec_charge q / nq) in MIP units."""
     from analysis_village.SinglePhotonWC.make_wc_candidates import DQDX_MIP
@@ -109,13 +98,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
     ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
     ("nu_z", "nu_z", np.linspace(0, 500, 21), "reco vertex z [cm]"),
-    # the front 50 cm of the FV (it starts FV_INSET into the AV); the rest of the vertices are not drawn
     ("q_min_wall_dist", "q_min_wall_dist", np.linspace(-10, 190, 21), "candidate charge nearest the AV walls [cm]"),
-    ("nu_z_front", "nu_z", np.linspace(cuts.FV_INSET, cuts.FV_INSET + 50, 21), "reco vertex z, front 50 cm of the FV [cm]"),
-] + [   # the same in slices of the vertex y
-    ("nu_z_front_y%+d_%+d" % (lo, hi), _z_in_y(lo, hi), np.linspace(cuts.FV_INSET, cuts.FV_INSET + 50, 21),
-     "reco vertex z, front 50 cm of the FV, %d ≤ y < %d cm [cm]" % (lo, hi)) for lo, hi in Y_SLICES
-] + [
     ("shw_energy", "shw_sp_energy", np.arange(0, 2001, 100), "counted shower reco energy [MeV]"),
     ("shw_a68", "shw1_a68", np.arange(0, 40.1, 2), "counted shower 68% opening angle [deg]"),
     ("shw_lobe_sep", "shw1_lobe_sep", np.arange(0, 60.1, 3), "counted shower two-lobe angle [deg]"),
@@ -154,7 +137,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
 VARIABLES = [(n, v, b if len(b) - 1 <= MAX_BINS else np.linspace(b[0], b[-1], MAX_BINS + 1), l) for n, v, b, l in VARIABLES]
 assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 # the VARIABLES each cut of a chain acts on (wc_numu: the chain's numu score column, cuts.CHAIN_SCORES)
-CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z", "nu_z_front"] + ["nu_z_front_y%+d_%+d" % s for s in Y_SLICES], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
+CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z"], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
                  "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
                  "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"],
                  "no_second_em": ["n_vis_em"], "contained": ["q_min_wall_dist"], "back_traced": ["shw_back_dist"]}
@@ -333,9 +316,6 @@ def main():
     ap.add_argument("--offbeam-frac", type=float, help="--area-norm without POT / gate info: off-beam share of the "
                     "prediction at preselection (default: fitted to the on-beam data)")
     ap.add_argument("-j", "--nproc", type=int, help="worker processes for reading the files and the BDT scoring (default: up to 8)")
-    ap.add_argument("--stages", nargs="+", default=list(STAGES), choices=list(STAGES))
-    ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
-                    help="stages drawn without on-beam data (default: none)")
     ap.add_argument("--variables", nargs="+", help="VARIABLES names, or all (default: the variables the --chain cuts act on)")
     ap.add_argument("--no-syst", action="store_true", help="MC statistics only in the band and the chi2 (no wgt table read)")
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
@@ -365,12 +345,12 @@ def main():
     lines = [norm_line,
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
     explorer = []   # per-bin numbers for chi2_explorer.html
-    for stage in args.stages:
+    for stage in stages:
         chain, title = stages[stage]
         keep = cuts.passes(mc, chain).to_numpy()
         m, o, d = mc[keep], off[cuts.passes(off, chain)], on[cuts.passes(on, chain)]
         Wm = None if W is None else (W[0] if keep.all() else W[0][keep], W[1])
-        blind = stage in args.blind
+        blind = False
         pred = len(m) * sc_mc + len(o) * sc_off
         lines.append("%-7s MC %8.1f (signal %.1f)  off-beam %8.1f  prediction %8.1f  on-beam %s" % (
             stage, len(m) * sc_mc, cuts.is_signal_cat(m.cat).sum() * sc_mc, len(o) * sc_off, pred,
