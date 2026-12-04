@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
-"""The reco vertex z, data against the prediction, at each step towards the preselection (and one beyond):
+"""The reco vertex z, data against the prediction, at each step towards the preselection (and the back-traced cut
+moved up to it):
 
   1 all Wire-Cell candidates
   2 + a reconstructed vertex (has_vertex)
   3 + the vertex inside the FV in x and y (walls and cathode inset), no z cut
   4 + the vertex inside the FV in z as well: the preselection
-  5 preselection + Wire-Cell's cosmic tag passed (cosmict_flag == 0: its generic neutrino selection; not in our
-    preselection)
-  6 preselection + the selection's back-traced cut (shw1_back_dist > BACK_DIST_MIN; no shower axis fails)
-  7 the same, keeping the candidates without a shower axis
+  5 preselection + the selection's back-traced cut (shw1_back_dist > BACK_DIST_MIN; no shower axis fails)
+  6 the same, keeping the candidates without a shower axis
 
 zsteps_full.png: the whole z range (-50 to 550 cm, 25 cm bins); zsteps_front.png: the front, z 0-60 cm (3 cm bins,
 so the FV edge at FV_INSET is visible). Each column is one step: the prediction stacked (dirt = outside FV, the
@@ -55,11 +54,10 @@ STEPS = [
     ("2 + a vertex", lambda d: (d.wc_valid == 1) & (d.has_vertex == 1)),
     ("3 + x, y in the FV", lambda d: (d.wc_valid == 1) & (d.has_vertex == 1) & xy_in_fv(d)),
     ("4 + z in the FV = presel.", lambda d: cuts.passes(d, cuts.PRESELECTION)),
-    ("5 presel. + WC cosmic tag", lambda d: cuts.passes(d, cuts.PRESELECTION) & (d.cosmict_flag == 0)),
     # the selection's back-traced cut moved up: as in the selection (no shower axis: fails), and keeping the
     # candidates without a shower axis
-    ("6 presel. + back-traced", lambda d: cuts.passes(d, cuts.PRESELECTION) & (d.shw1_back_dist > cuts.BACK_DIST_MIN)),
-    ("7 presel. + back-traced\n(no shower kept)", lambda d: cuts.passes(d, cuts.PRESELECTION)
+    ("5 presel. + back-traced", lambda d: cuts.passes(d, cuts.PRESELECTION) & (d.shw1_back_dist > cuts.BACK_DIST_MIN)),
+    ("6 presel. + back-traced\n(no shower kept)", lambda d: cuts.passes(d, cuts.PRESELECTION)
      & ~(d.shw1_back_dist <= cuts.BACK_DIST_MIN)),
 ]
 
