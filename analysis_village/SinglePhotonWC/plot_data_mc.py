@@ -135,7 +135,7 @@ assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 # the VARIABLES each cut of a chain acts on (wc_numu: the chain's numu score column, cuts.CHAIN_SCORES)
 CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z"], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
                  "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
-                 "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"], "em_showers": ["n_em"],
+                 "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"],
                  "no_second_em": ["n_vis_em"], "back_traced": ["shw_back_dist"]}
 
 
