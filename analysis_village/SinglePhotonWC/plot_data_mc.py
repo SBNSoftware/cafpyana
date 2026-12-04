@@ -75,6 +75,14 @@ def _sp(col):
     return lambda d: d[col].where(d.shw_sp_filled == 1)
 
 
+def _n_vis_em(d):
+    """EM showers above SECOND_EM_MAX in the candidate, attached or not (as no_second_em), capped at 2: the
+    leading one from E_em_1 / E_em_unclear_1, the second from E_em_all_2 (E_em_2 in older dataframes)."""
+    lead = np.fmax(d.E_em_1, d.E_em_unclear_1) if "E_em_unclear_1" in d else d.E_em_1
+    second = d.E_em_all_2 if "E_em_all_2" in d else d.E_em_2
+    return (lead.fillna(0) > cuts.SECOND_EM_MAX).astype(int) + (second.fillna(0) > cuts.SECOND_EM_MAX).astype(int)
+
+
 def _mip(col):
     """make_wc_candidates track dQ/dx (T_rec_charge q / nq) in MIP units."""
     from analysis_village.SinglePhotonWC.make_wc_candidates import DQDX_MIP
@@ -107,6 +115,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("n_em", "n_em", np.arange(-0.5, 8.5), "EM particles in the candidate"),
     ("E_em_2", lambda d: d.E_em_all_2.fillna(0) if "E_em_all_2" in d else d.E_em_2.fillna(0),
      np.arange(0, 201, 10), "second EM shower energy (none: 0) [MeV]"),
+    ("n_vis_em", _n_vis_em, np.arange(-0.5, 3.5), "visible EM showers > %g MeV (2: two or more)" % cuts.SECOND_EM_MAX),
     ("trk1_len", lambda d: d.trk1_len.fillna(0), np.arange(0, 201, 10), "longest track (none: 0) [cm]"),
     ("reco_Enu", "kine_reco_Enu", np.arange(0, 3001, 150), "reco neutrino energy [MeV]"),
     ("numu_score", "numu_score", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score"),
@@ -124,7 +133,7 @@ assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 CUT_VARIABLES = {"fv": ["nu_x", "nu_y", "nu_z"], "wc_nue": ["nue_score"], "ub_numu": ["ub_numu"], "ub_other": ["ub_other"],
                  "ub_ncpi0": ["ub_ncpi0"], "narrow_shower": ["shw_a68"], "shower_e_min": ["shw_energy"],
                  "shower_e_max": ["shw_energy"], "one_shower": ["n_sp_showers"], "em_showers": ["n_em"],
-                 "back_traced": ["shw_back_dist"]}   # no_second_em: not plotted (a multiplicity veto at the SP threshold)
+                 "no_second_em": ["n_vis_em"], "back_traced": ["shw_back_dist"]}
 
 
 def selection_variables(chain_name=cuts.DEFAULT_CHAIN):
