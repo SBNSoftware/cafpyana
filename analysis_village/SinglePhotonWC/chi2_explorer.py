@@ -1,25 +1,20 @@
 #!/usr/bin/env python3
 """Interactive data / MC chi2 explorer: one self-contained HTML page (no
-network) from the per-bin numbers plot_data_mc.py writes (chi2_bins.json).
+network) from the per-bin numbers of plot_data_mc.py, which writes it as
+chi2_explorer.html.
 
-For each stage and variable: the stacked prediction with its band and the
-on-beam data; click a bin (or drag over several) to drop it from or return
-it to the chi2. Panels below: data / prediction, each bin's pull and its
-share of the chi2 (d_i (C^-1 d)_i, summing to the chi2; negative where a
-bin's correlations pull the other way) with the chi2 change from dropping
-it. The covariance terms (MC statistics, flux + xsec, detector placeholder)
-can be switched off one by one, and "shape only" scales the prediction to
-the data over the kept bins (the covariance propagated through the
-scaling, one degree of freedom fewer). A table ranks every plot by its
-p-value with the bins kept.
-
-usage: python chi2_explorer.py data_mc_plots/chi2_bins.json [-o chi2_explorer.html]
-(plot_data_mc.py writes both files)
+For each plot: the stacked prediction with its band and the on-beam data;
+click a bin (or drag over several) to drop it from or return it to the chi2.
+Panels below: data / prediction, each bin's pull and its share of the chi2
+(d_i (C^-1 d)_i, summing to the chi2; negative where a bin's correlations
+pull the other way) with the chi2 change from dropping it. The covariance
+terms (MC statistics, flux + xsec, detector placeholder) can be switched off
+one by one, and "shape only" scales the prediction to the data over the kept
+bins (the covariance propagated through the scaling, one degree of freedom
+fewer). A table ranks every plot by its p-value with the bins kept.
 """
 
-import argparse
 import json
-import os
 
 import numpy as np
 
@@ -236,17 +231,3 @@ document.addEventListener("mouseup", () => { dragFrom = null; });
 update();
 </script></body></html>
 """
-
-
-def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("json", help="chi2_bins.json from plot_data_mc.py")
-    ap.add_argument("-o", "--out", help="output page (default: chi2_explorer.html next to the json)")
-    args = ap.parse_args()
-    out = args.out or os.path.join(os.path.dirname(os.path.abspath(args.json)), "chi2_explorer.html")
-    write_html(json.load(open(args.json)), out)
-    print("wrote %s" % out)
-
-
-if __name__ == "__main__":
-    main()

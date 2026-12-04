@@ -10,8 +10,8 @@ section (GENIE) weights, a 3% MC normalisation as a detector placeholder) as a h
 panel; chi2 with the full flux + cross-section covariance, and its p-value.
 The x range is cut to the bins the stage's MC fills; no under/overflow bins,
 the number of entries outside each range is printed. Linear axes.
-chi2_explorer.html (with chi2_bins.json): interactive page to drop bins from
-each plot's chi2 and see where it comes from (chi2_explorer.py).
+chi2_explorer.html: interactive page to drop bins from each plot's chi2 and
+see where it comes from (chi2_explorer.py).
 
 Normalisation, read from the dataframes (as analysis_village/gump/loaddf.py):
   MC        on-beam POT / MC POT. MC POT: histpotdf. On-beam POT: the sum of
@@ -39,7 +39,6 @@ UBOONE_BDT_DIR.
 """
 
 import argparse
-import json
 import os
 import sys
 
@@ -123,9 +122,9 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("n_vis_em", _n_vis_em, np.arange(-0.5, 3.5), "visible EM showers > %g MeV (2: two or more)" % cuts.SECOND_EM_MAX),
     ("trk1_len", lambda d: d.trk1_len.fillna(0), np.arange(0, 201, 10), "longest track (none: 0) [cm]"),
     ("reco_Enu", "kine_reco_Enu", np.arange(0, 3001, 150), "reco neutrino energy [MeV]"),
-    ("numu_score", "numu_score", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score"),
-    ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af)"),
-    ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af, no MC correction)"),
+    ("numu_score", "numu_score", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score"),
+    ("numu_score_3af", "numu_score_3af", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score (round3af)"),
+    ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score (round3af, no MC correction)"),
     ("nue_score", "nue_score", np.arange(-15.5, 14.6, 2.0), "Wire-Cell νe score"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),
@@ -366,7 +365,6 @@ def main():
                 print("%s %s: %d entries outside the range, not drawn" % (stage, name, n_out))
     open(os.path.join(args.outdir, "normalisation.txt"), "w").write("\n".join(lines) + "\n")
     if explorer:
-        json.dump(explorer, open(os.path.join(args.outdir, "chi2_bins.json"), "w"))
         chi2_explorer.write_html(explorer, os.path.join(args.outdir, "chi2_explorer.html"))
         print("wrote %s (open in a browser)" % os.path.join(args.outdir, "chi2_explorer.html"))
     print("\n".join(lines))
