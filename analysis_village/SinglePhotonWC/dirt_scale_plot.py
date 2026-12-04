@@ -4,7 +4,7 @@ data / MC plots, and the agreement when it is scaled. Reads chi2_bins.json from 
 
 For each chosen plot: the nominal stack with the dirt group drawn on its own, the stack with dirt x k and
 everything else x N, and the data / prediction ratios of both. k and N are fitted to that plot (chi2 with the
-covariance of plot_data_mc, its MC terms scaled with the prediction), or fixed with --k / --norm. The titles
+covariance of plot_data_mc at the nominal prediction), or fixed with --k / --norm. The titles
 give chi2 / ndf and p for: nominal, N only, k (and N).
 
 usage: python dirt_scale_plot.py data_mc_plots/chi2_bins.json [--plots presel:nu_z_front presel:nu_z ...]
@@ -34,11 +34,12 @@ def model(e, k, N):
 
 
 def chi2(e, k, N, stat_only=False):
+    # the covariance stays at the nominal prediction: scaling it with the fitted one lets the fit lower the chi2
+    # by inflating the prediction and so its own uncertainty (Peelle's pertinent puzzle)
     n = np.array(e["data"]); p, nom, _ = model(e, k, N)
-    r = np.where(nom > 0, p / np.maximum(nom, 1e-12), 1.0)
-    C = np.diag(np.array(e["mcstat"]) * r ** 2)
+    C = np.diag(np.array(e["mcstat"]))
     if not stat_only:
-        C = C + (np.array(e["cov_fx"]) + np.array(e["cov_det"])) * np.outer(r, r)
+        C = C + np.array(e["cov_fx"]) + np.array(e["cov_det"])
     C = C + np.diag(np.maximum(n, 0))
     ok = p > 0
     d = (n - p)[ok]
