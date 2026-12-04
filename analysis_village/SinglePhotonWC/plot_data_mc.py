@@ -81,43 +81,45 @@ def _mip(col):
     return lambda d: d[col] / DQDX_MIP
 
 
+MAX_BINS = 20   # per variable: the selected MC sample is small
 VARIABLES = [   # name, column or function of the candidate frame, bins, axis label; NaN entries are not drawn
-    ("nu_x", "nu_x", np.linspace(-200, 200, 41), "reco vertex x [cm]"),
-    ("nu_y", "nu_y", np.linspace(-200, 200, 41), "reco vertex y [cm]"),
-    ("nu_z", "nu_z", np.linspace(0, 500, 51), "reco vertex z [cm]"),
+    ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
+    ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
+    ("nu_z", "nu_z", np.linspace(0, 500, 21), "reco vertex z [cm]"),
     ("shw_energy", "shw_sp_energy", np.arange(0, 2001, 100), "counted shower reco energy [MeV]"),
     ("shw_a68", "shw1_a68", np.arange(0, 40.1, 2), "counted shower 68% opening angle [deg]"),
     ("shw_lobe_sep", "shw1_lobe_sep", np.arange(0, 60.1, 3), "counted shower two-lobe angle [deg]"),
     ("shw_costheta", "shw1_dir_z", np.linspace(-1, 1, 21), "counted shower cos(θ) to the beam"),
     ("shw_back_dist", "shw1_back_dist", np.arange(0, 501, 25), "counted shower traced back to the AV wall [cm]"),
     # dQ/dx of the counted shower's stem (SP tagger, first 20 fit points from the vertex end, MIP units)
-    ("shw_stem_dqdx", _sp("shw_sp_medium_dQ_dx"), np.arange(0, 5.01, 0.2), "shower stem median dQ/dx [MIP]"),
-    ("shw_stem_dqdx_0", _sp("shw_sp_vec_dQ_dx_0"), np.arange(0, 6.01, 0.25), "shower stem dQ/dx, 1st point [MIP]"),
-    ("shw_stem_dqdx_1", _sp("shw_sp_vec_dQ_dx_1"), np.arange(0, 6.01, 0.25), "shower stem dQ/dx, 2nd point [MIP]"),
-    ("shw_stem_dqdx_2", _sp("shw_sp_vec_dQ_dx_2"), np.arange(0, 6.01, 0.25), "shower stem dQ/dx, 3rd point [MIP]"),
-    ("shw_stem_dqdx_max", _sp("shw_sp_max_dQ_dx_sample"), np.arange(0, 6.01, 0.25), "shower stem max dQ/dx [MIP]"),
-    ("shw_stem_dedx", _sp("shw_sp_vec_median_dedx"), np.arange(0, 10.01, 0.4), "shower stem median dE/dx [MeV/cm]"),
+    ("shw_stem_dqdx", _sp("shw_sp_medium_dQ_dx"), np.arange(0, 5.01, 0.25), "shower stem median dQ/dx [MIP]"),
+    ("shw_stem_dqdx_0", _sp("shw_sp_vec_dQ_dx_0"), np.linspace(0, 6, 21), "shower stem dQ/dx, 1st point [MIP]"),
+    ("shw_stem_dqdx_1", _sp("shw_sp_vec_dQ_dx_1"), np.linspace(0, 6, 21), "shower stem dQ/dx, 2nd point [MIP]"),
+    ("shw_stem_dqdx_2", _sp("shw_sp_vec_dQ_dx_2"), np.linspace(0, 6, 21), "shower stem dQ/dx, 3rd point [MIP]"),
+    ("shw_stem_dqdx_max", _sp("shw_sp_max_dQ_dx_sample"), np.linspace(0, 6, 21), "shower stem max dQ/dx [MIP]"),
+    ("shw_stem_dedx", _sp("shw_sp_vec_median_dedx"), np.arange(0, 10.01, 0.5), "shower stem median dE/dx [MeV/cm]"),
     # dQ/dx of tracks (make_wc_candidates._tracks)
-    ("trk1_dqdx", _mip("trk1_dqdx"), np.arange(0, 6.01, 0.2), "longest track median dQ/dx [MIP]"),
-    ("mu1_dqdx", _mip("mu1_dqdx"), np.arange(0, 6.01, 0.2), "longest μ-labelled track median dQ/dx [MIP]"),
-    ("mu1_dqdx_start", _mip("mu1_dqdx_start"), np.arange(0, 6.01, 0.2), "longest μ-labelled track dQ/dx, first 4 cm [MIP]"),
-    ("mu1_end_ratio", "mu1_end_ratio", np.arange(0, 5.01, 0.2), "longest μ-labelled track: last 3 cm / median dQ/dx"),
+    ("trk1_dqdx", _mip("trk1_dqdx"), np.linspace(0, 6, 21), "longest track median dQ/dx [MIP]"),
+    ("mu1_dqdx", _mip("mu1_dqdx"), np.linspace(0, 6, 21), "longest μ-labelled track median dQ/dx [MIP]"),
+    ("mu1_dqdx_start", _mip("mu1_dqdx_start"), np.linspace(0, 6, 21), "longest μ-labelled track dQ/dx, first 4 cm [MIP]"),
+    ("mu1_end_ratio", "mu1_end_ratio", np.arange(0, 5.01, 0.25), "longest μ-labelled track: last 3 cm / median dQ/dx"),
     ("n_sp_showers", "shw_sp_n_20br1_showers", np.arange(-0.5, 6.5), "SP-tagger showers > 20 MeV at the vertex"),
     ("n_em", "n_em", np.arange(-0.5, 8.5), "EM particles in the candidate"),
     ("E_em_2", lambda d: d.E_em_all_2.fillna(0) if "E_em_all_2" in d else d.E_em_2.fillna(0),
      np.arange(0, 201, 10), "second EM shower energy (none: 0) [MeV]"),
     ("trk1_len", lambda d: d.trk1_len.fillna(0), np.arange(0, 201, 10), "longest track (none: 0) [cm]"),
     ("reco_Enu", "kine_reco_Enu", np.arange(0, 3001, 150), "reco neutrino energy [MeV]"),
-    ("numu_score", "numu_score", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score"),
-    ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score (round3af)"),
-    ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.linspace(-3, 3, 31), "Wire-Cell νμ CC score (round3af, no MC correction)"),
-    ("nue_score", "nue_score", np.arange(-15.5, 17.6, 1.0), "Wire-Cell νe score"),
+    ("numu_score", "numu_score", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score"),
+    ("numu_score_3af", "numu_score_3af", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af)"),
+    ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.linspace(-3, 3, 21), "Wire-Cell νμ CC score (round3af, no MC correction)"),
+    ("nue_score", "nue_score", np.arange(-15.5, 16.6, 2.0), "Wire-Cell νe score"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),
     ("ub_ncpi0", "ub_ncpi0", np.arange(-3.0, 3.51, 0.5), "uB NC π⁰ BDT"),
-    ("flash_pe", "flash_pe", np.linspace(0, 20000, 41), "matched flash PE"),
-    ("flash_time", "flash_time_us", np.linspace(0, 2.5, 26), "matched flash time [µs]"),
+    ("flash_pe", "flash_pe", np.linspace(0, 20000, 21), "matched flash PE"),
+    ("flash_time", "flash_time_us", np.linspace(0, 2.5, 21), "matched flash time [µs]"),
 ]
+assert all(len(b) - 1 <= MAX_BINS for _, _, b, _ in VARIABLES)
 
 
 def load_data(inputs, nproc=None, uboone_bdt=True):
