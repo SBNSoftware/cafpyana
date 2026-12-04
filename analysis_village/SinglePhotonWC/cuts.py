@@ -289,6 +289,10 @@ CHAINS = {
 }
 
 
+# the selection the standard plots use: the new Wire-Cell BDT weights (Nov30 MC on), no uB numu BDT.
+# The shipped-weight selection stays as presel+uboone (Nov24 and earlier productions).
+DEFAULT_CHAIN = "presel+uboone_nov30"
+
 # score thresholds and numu score column per chain, for the plot labels (plot_selection.use_chain)
 CHAIN_SCORES = {
     "presel+uboone": (SCORE_CUTS, "numu_score"),

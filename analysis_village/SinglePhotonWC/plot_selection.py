@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Plots of the presel+uboone chain (cuts.py), per 1e20 POT:
+"""Plots of the selection (cuts.DEFAULT_CHAIN, or --chain; cuts.py), per 1e20 POT:
 
   selection_eff_purity.png   efficiency and purity after each stage
   selection_composition.png  truth make-up of the candidates passing each stage
@@ -529,9 +529,9 @@ def main():
     ap.add_argument("--cache", help="directory for the loaded candidates (read if present, else written)")
     ap.add_argument("--data-pot", type=float, nargs="*", default=[6e20],
                     help="exposures for the expected data statistics in final_frac_uncertainty.png")
-    ap.add_argument("--chain", default="presel+uboone", choices=list(cuts.CHAIN_SCORES),
-                    help="selection (cuts.CHAINS): presel+uboone for the shipped Wire-Cell BDT weights, "
-                         "presel+uboone_nov30 for productions with the new ones (Nov30 MC on)")
+    ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
+                    help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
+                         "presel+uboone for productions with the shipped weights" % cuts.DEFAULT_CHAIN)
     ap.add_argument("-j", "--nproc", type=int, help="worker processes (default: up to 8)")
     args = ap.parse_args()
     os.makedirs(args.outdir, exist_ok=True)

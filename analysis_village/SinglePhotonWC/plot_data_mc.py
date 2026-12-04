@@ -58,7 +58,7 @@ OTHER_COLOR = "#7f5bd5"   # the MC "other" group (no reconstructable photon, cos
 UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claude"
 N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
 
-def stages_for(chain_name="presel+uboone"):
+def stages_for(chain_name=cuts.DEFAULT_CHAIN):
     """name: (cut chain, title): preselection, through the last score cut (ub_other), the full chain."""
     full = cuts.CHAINS[chain_name]
     names = list(full)
@@ -67,7 +67,7 @@ def stages_for(chain_name="presel+uboone"):
             "final": (full, "Full selection")}
 
 
-STAGES = stages_for()
+STAGES = stages_for(cuts.DEFAULT_CHAIN)
 
 def _sp(col):
     """Single-photon-tagger column, NaN (not drawn) where the tagger did not run."""
@@ -250,9 +250,9 @@ def main():
     ap.add_argument("--blind", nargs="*", default=[], choices=list(STAGES),
                     help="stages drawn without on-beam data (default: none)")
     ap.add_argument("--variables", nargs="+", help="subset of VARIABLES names (default: all)")
-    ap.add_argument("--chain", default="presel+uboone", choices=list(cuts.CHAIN_SCORES),
-                    help="selection (cuts.CHAINS): presel+uboone for the shipped Wire-Cell BDT weights, "
-                         "presel+uboone_nov30 for productions with the new ones (Nov30 MC on)")
+    ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
+                    help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
+                         "presel+uboone for productions with the shipped weights" % cuts.DEFAULT_CHAIN)
     args = ap.parse_args()
     stages = stages_for(args.chain)
 
