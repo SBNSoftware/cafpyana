@@ -229,6 +229,11 @@ SCORE_CUTS_NOV30 = dict(wc_numu=0.8, ub_numu=None, ub_other=-1.1, ub_ncpi0=0.05,
 # (still the best on the grid). Nov30: eff 15.1%, purity 33.5% (eff x purity 5.1%), against
 # 17.0% / 24.6% (4.2%) for presel+uboone_nov30.
 SCORE_CUTS_NOUB = dict(SCORE_CUTS_NOV30, ub_other=None)
+# The uB other BDT back, no lower shower energy edge (the LEE region is low energy), wc_numu on
+# numu_score_3af_nocorr. ub_other tightened from -1.1 for purity (best worse-half purity at >= 14%
+# worse-half efficiency on the Nov30 grid; the score cuts do not separate the remaining pi0 background).
+# Nov30: eff 14.1%, purity 27.1% (no tightening: 16.5% / 25.6%).
+SCORE_CUTS_UBOTHER = dict(SCORE_CUTS_NOV30, ub_other=-0.8)
 # Previous tuning (Nov14, on the Nov11 sample with the old vertexing)
 SCORE_CUTS_NOV14 = dict(wc_numu=0.4, ub_numu=1.0, ub_other=0.2, ub_ncpi0=0.0, wc_nue=7.0)
 
@@ -325,13 +330,16 @@ CHAINS = {
     # no MicroBooNE BDTs: the shower energy lower edge in place of the uB other BDT
     "presel+nov30_noub": {**PRESELECTION, **ub_selection(SCORE_CUTS_NOUB, numu="numu_score_3af_nocorr", ub_numu=False,
                                                          ub_other=False, e_min=SHOWER_E_MIN)},
+    # the uB other BDT (tightened), no lower shower energy edge
+    "presel+nov30_ubother": {**PRESELECTION, **ub_selection(SCORE_CUTS_UBOTHER, numu="numu_score_3af_nocorr",
+                                                            ub_numu=False)},
 }
 
 
-# the selection the standard plots use: the new Wire-Cell BDT weights (Nov30 MC on), no MicroBooNE BDTs.
-# presel+uboone_nov30 keeps the uB other BDT; the shipped-weight selection stays as presel+uboone
-# (Nov24 and earlier productions).
-DEFAULT_CHAIN = "presel+nov30_noub"
+# the selection the standard plots use: the new Wire-Cell BDT weights (Nov30 MC on), the uB other BDT,
+# no lower energy edge. presel+nov30_noub has the 350 MeV edge instead; the shipped-weight selection
+# stays as presel+uboone (Nov24 and earlier productions).
+DEFAULT_CHAIN = "presel+nov30_ubother"
 
 # score thresholds and numu score column per chain, for the plot labels (plot_selection.use_chain)
 CHAIN_SCORES = {
@@ -340,6 +348,7 @@ CHAIN_SCORES = {
     "presel+uboone_numu3af": (SCORE_CUTS_NUMU3AF, "numu_score_3af"),
     "presel+uboone_nov30": (SCORE_CUTS_NOV30, "numu_score_3af"),
     "presel+nov30_noub": (SCORE_CUTS_NOUB, "numu_score_3af_nocorr"),
+    "presel+nov30_ubother": (SCORE_CUTS_UBOTHER, "numu_score_3af_nocorr"),
 }
 
 
