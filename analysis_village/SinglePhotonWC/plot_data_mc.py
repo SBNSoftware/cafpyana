@@ -92,7 +92,7 @@ def _mip(col):
 
 
 MAX_BINS = 15   # per variable: the selected MC sample is small (wider ranges: coarsened below)
-LOG_Y = {"nue_score"}   # variables drawn with a log y axis (nue_score: the -15 "tagger not run" spike)
+LOG_Y = set()   # variables drawn with a log y axis (none since nue_score leaves out the -15 spike)
 VARIABLES = [   # name, column or function of the candidate frame, bins, axis label; NaN entries are not drawn
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
     ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
@@ -125,7 +125,8 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("numu_score", "numu_score", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score"),
     ("numu_score_3af", "numu_score_3af", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score (round3af)"),
     ("numu_score_3af_nocorr", "numu_score_3af_nocorr", np.arange(-6.4, 5.61, 0.8), "Wire-Cell νμ CC score (round3af, no MC correction)"),
-    ("nue_score", "nue_score", np.arange(-15.5, 14.6, 2.0), "Wire-Cell νe score"),
+    # the candidates the nue tagger scored (-15 = not run: 93% of the preselection, left out); edge on the 2.5 cut
+    ("nue_score", "nue_score", np.arange(-7.5, 8.76, 1.25), "Wire-Cell νe score (νe tagger run)"),
     ("ub_numu", "ub_numu", np.arange(-3.6, 4.01, 0.4), "uB νμ BDT"),
     ("ub_other", "ub_other", np.arange(-4.4, 3.01, 0.4), "uB other BDT"),
     ("ub_ncpi0", "ub_ncpi0", np.arange(-3.0, 3.51, 0.5), "uB NC π⁰ BDT"),
