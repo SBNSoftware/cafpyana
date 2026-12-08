@@ -229,9 +229,10 @@ def trim_bins(bins, x):
     return bins[i0:np.searchsorted(bins, x.max(), "right") + 1]
 
 
-def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, out, blind, area_norm=False, W=None):
+def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, out, blind, area_norm=False, W=None, axes=None):
     """W: (aligned weight array, its columns) of the SYST knobs for the rows of mc, or None (MC statistics
-    only); with W also the cutflow.DETSYS_FRAC normalisation on the MC (detector placeholder)."""
+    only); with W also the cutflow.DETSYS_FRAC normalisation on the MC (detector placeholder). axes: (main, ratio)
+    to draw into (no legend, nothing saved; fv_compare.py), else a new figure saved in out."""
     x_mc = values(mc, var); x_off = values(off, var)
     fin = np.isfinite(x_mc)
     bins = trim_bins(bins, x_mc[fin])   # the x range from the MC of the stage
@@ -261,7 +262,10 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     err = np.sqrt(var_pred + np.diag(cov))
     n_out = int(((x_mc < bins[0]) | (x_mc >= bins[-1])).sum() + ((x_off < bins[0]) | (x_off >= bins[-1])).sum())
 
-    fig, (a, r) = plt.subplots(2, 1, figsize=(14, 8), sharex=True, gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05))
+    if axes is None:
+        fig, (a, r) = plt.subplots(2, 1, figsize=(14, 8), sharex=True, gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05))
+    else:
+        a, r = axes
     note, bins_out = "", None
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
@@ -280,7 +284,7 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         C = np.diag(np.maximum(n_on + var_pred, 1e-9)) + cov
         d = (n_on - pred)[ok]
         chi2 = float(d @ np.linalg.pinv(C[np.ix_(ok, ok)]) @ d)
-        note = "      data / pred. %.2f, χ²/ndf %.0f / %d, p = %.2g" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum(),
+        note = ("\n" if axes is not None else "      ") + "data / pred. %.2f, χ²/ndf %.0f / %d, p = %.2g" % (n_on.sum() / max(pred.sum(), 1e-9), chi2, ok.sum(),
                                                                        stats.chi2.sf(chi2, ok.sum()))
         r.errorbar(c[ok], n_on[ok] / pred[ok], yerr=np.sqrt(n_on[ok]) / pred[ok], xerr=w_bin[ok], fmt="o", color="k", ms=4)
         bins_out = chi2_explorer.entry(name, label, stage, title + (", shape only" if area_norm else ""), bins, n_on,
@@ -298,10 +302,12 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
         a.set_ylim(10 ** np.floor(np.log10(pos.min() / 2)) if len(pos) else 0.1, 3 * pos.max() if len(pos) else 10)
     else:
         a.set_ylim(bottom=0)
-    h, l = a.get_legend_handles_labels()
-    a.legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)   # stack order
     a.set_title("%s%s%s" % (title, ", shape only" if area_norm else "", note), loc="left", fontsize=fs(13),
                 color="#b00020" if blind else "k")
+    if axes is not None:
+        return n_out, bins_out
+    h, l = a.get_legend_handles_labels()
+    a.legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.01, 1.0), frameon=False)   # stack order
     fig.savefig(os.path.join(out, "%s_%s%s.png" % (stage, name, "_areanorm" if area_norm else "")), dpi=120, bbox_inches="tight")
     plt.close(fig)
     return n_out, bins_out
