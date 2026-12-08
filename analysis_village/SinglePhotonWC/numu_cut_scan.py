@@ -8,7 +8,7 @@ steps: data / MC of the reco vertex z for each cut, and the data / MC p-value as
 "No cut" (the last point) is the selection without any numu_score requirement.
 
   python analysis_village/SinglePhotonWC/numu_cut_scan.py --mc $MCDIR --onbeam $ONBEAMDIR --offbeam $OFFBEAMDIR \\
-      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cut-max 0.9 --cut-min -6.0 --step 0.1]
+      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cut-max 0.9 --cut-min -6.0 --step 0.2]
 """
 
 import argparse
@@ -39,7 +39,7 @@ def main():
     ap.add_argument("-o", "--outdir", default="numu_cut_scan")
     ap.add_argument("--cut-max", type=float, default=0.9)
     ap.add_argument("--cut-min", type=float, default=-6.0)   # the scores reach about -6
-    ap.add_argument("--step", type=float, default=0.1)
+    ap.add_argument("--step", type=float, default=0.2)
     ap.add_argument("--fv-margin", type=float, default=CW.FV_MARGIN)
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
     ap.add_argument("--no-syst", action="store_true")
@@ -66,17 +66,26 @@ def main():
         if wgt is not None:
             a = cutflow.align_weights(mc, wgt); W = (a.to_numpy(np.float32), a.columns); del wgt, a
 
-    rows = []
+    # each candidate's bin per variable (-1: outside); a cut only sets its failing candidates to -1, so the covariance is
+    # computed from the full weight matrix every time -- no per-cut copy of it (~3 GB with the full MC)
+    bin_of = {}
+    for name, var, bins, _ in VARS:
+        x = P.values(mc, var)
+        b = np.where(np.isfinite(x), np.searchsorted(bins, np.nan_to_num(x), "right") - 1, -1)
+        bin_of[name] = np.where((b >= 0) & (b < len(bins) - 1), b, -1)
+        rows = []
     pdfs = {name: PdfPages(os.path.join(args.outdir, "numu_cut_scan_%s.pdf" % name)) for name, *_ in VARS}
     for c in cuts:
         km, ko, kd = ((d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool) for d in (mc, off, on))
-        Wm = None if W is None else (W[0][km], W[1])
         lab = "numu_score > %g" % c if c is not None else "no numu_score cut"
         r = dict(cut=c if c is not None else np.nan, label=lab)
         for name, var, bins, xlabel in VARS:
+            nb = len(bins) - 1
+            cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(km, bin_of[name], -1), nb) if W is not None
+                   else np.zeros((nb, nb)))
             cs, cf, ndf, nd, npred = CW.mimic(name, var, bins, xlabel, mc[km], off[ko], on[kd], sc_mc, sc_off, pot_on, pot_mc,
-                                              pot_off, gates, Wm, args.outdir, pdf=pdfs[name],
-                                              title="FV %g cm, %s" % (CW.FV_MARGIN, lab))
+                                              pot_off, gates, None, args.outdir, pdf=pdfs[name],
+                                              title="FV %g cm, %s" % (CW.FV_MARGIN, lab), cov=cov)
             r.update({"%s_chi2_stat" % name: cs, "%s_chi2_full" % name: cf, "%s_ndf" % name: ndf,
                       "%s_p_stat" % name: stats.chi2.sf(cs, ndf), "%s_p_full" % name: stats.chi2.sf(cf, ndf),
                       "%s_data" % name: nd, "%s_pred" % name: npred, "%s_ratio" % name: nd / max(npred, 1e-9)})

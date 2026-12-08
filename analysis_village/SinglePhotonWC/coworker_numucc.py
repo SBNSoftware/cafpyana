@@ -61,7 +61,7 @@ def category(df):
     return c
 
 
-def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_off, gates, W, out, pdf=None, title=None):
+def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_off, gates, W, out, pdf=None, title=None, cov=None):
     """The coworker's figure: truth stack + off-beam, on-beam points, MC-stat and stat + flux + GENIE bands,
     chi2 with statistics only and with the full flux + GENIE covariance. Saved as out/mimic_<name>.png, or as a page
     of pdf (title on top). Returns (chi2 stat only, chi2 full covariance, ndf, data, prediction)."""
@@ -72,7 +72,8 @@ def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_of
     hd = np.histogram(xd, bins)[0].astype(float)
     pred = sum(hs) + ho
     v_mc = np.histogram(xm, bins)[0] * sc_mc ** 2 + np.histogram(xo, bins)[0] * sc_off ** 2
-    cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(np.isfinite(xm), np.searchsorted(bins, np.nan_to_num(xm), "right") - 1, -1),
+    if cov is None:   # else: the flux + GENIE covariance given (numu_cut_scan.py computes it without copying the weights)
+        cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(np.isfinite(xm), np.searchsorted(bins, np.nan_to_num(xm), "right") - 1, -1),
                                          len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
     ok = pred > 0; r = (hd - pred)[ok]
     chi_stat = float(np.sum(r ** 2 / np.maximum(hd[ok] + v_mc[ok], 1e-9)))
