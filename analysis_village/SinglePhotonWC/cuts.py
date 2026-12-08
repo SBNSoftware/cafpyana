@@ -152,9 +152,10 @@ FV_INSET = SIGNAL_FV_INSET   # cm, from every AV face
 CATHODE_INSET = 5.0          # cm, from the cathode (x = 0); purity 27% -> 32%
 
 
-def reco_in_fv(df, inset=FV_INSET):
+def reco_in_fv(df, inset=None):
+    """inset: from the AV walls [cm], default FV_INSET (read at the call: plot_data_mc --fv-inset sets it)."""
     d = dist_to_active_boundary(df.nu_x, df.nu_y, df.nu_z)
-    return pd.Series(d >= inset, index=df.index) & (df.nu_x.abs() >= CATHODE_INSET)
+    return pd.Series(d >= (FV_INSET if inset is None else inset), index=df.index) & (df.nu_x.abs() >= CATHODE_INSET)
 
 
 # Cuts on true neutrinos (cutflow applies them to mcnu): wc_valid = 0 is a

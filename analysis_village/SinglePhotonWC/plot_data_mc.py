@@ -35,7 +35,7 @@ UBOONE_BDT_DIR.
 
   python analysis_village/SinglePhotonWC/plot_data_mc.py \\
       --mc <MC dir or .df> --onbeam <on-beam dir or .df> --offbeam <off-beam dir or .df> \\
-      -o data_mc_plots/ [--area-norm]
+      -o data_mc_plots/ [--area-norm] [--fv-inset 5 --front-z]
 """
 
 import argparse
@@ -97,6 +97,7 @@ VARIABLES = [   # name, column or function of the candidate frame, bins, axis la
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
     ("nu_y", "nu_y", np.linspace(-200, 200, 21), "reco vertex y [cm]"),
     ("nu_z", "nu_z", np.linspace(0, 500, 21), "reco vertex z [cm]"),
+    ("nu_z_front", "nu_z", np.arange(0, 60.1, 5), "reco vertex z, front of the detector [cm]"),   # --front-z
     ("q_min_wall_dist", "q_min_wall_dist", np.linspace(-10, 190, 21), "candidate charge nearest the AV walls [cm]"),
     ("shw_energy", "shw_sp_energy", np.arange(0, 2001, 100), "counted shower reco energy [MeV]"),
     ("shw_a68", "shw1_a68", np.arange(0, 40.1, 2), "counted shower 68% opening angle [deg]"),
@@ -321,7 +322,12 @@ def main():
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
                     help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
                          "presel+uboone for productions with the shipped weights" % cuts.DEFAULT_CHAIN)
+    ap.add_argument("--fv-inset", type=float, default=cuts.FV_INSET,
+                    help="reco FV: vertex distance to the AV walls [cm] (default %g; the cathode inset and the signal "
+                         "definition unchanged)" % cuts.FV_INSET)
+    ap.add_argument("--front-z", action="store_true", help="also plot nu_z_front (0-60 cm, 5 cm bins)")
     args = ap.parse_args()
+    cuts.FV_INSET = args.fv_inset
     stages = stages_for(args.chain)
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -341,8 +347,10 @@ def main():
     sc_mc, sc_off, norm_line = normalisation(mc, on, off, pot_mc, pot_on, gates_off, args.area_norm, args.offbeam_frac)
     variables = (selection_variables(args.chain) if not args.variables else VARIABLES if args.variables == ["all"]
                  else [v for v in VARIABLES if v[0] in args.variables])
+    if args.front_z:
+        variables = variables + [v for v in VARIABLES if v[0] == "nu_z_front" and v not in variables]
 
-    lines = [norm_line,
+    lines = ["reco FV: %g cm from the AV walls, %g cm from the cathode" % (cuts.FV_INSET, cuts.CATHODE_INSET), norm_line,
              "weights: MC %.4g, off-beam %.4g%s" % (sc_mc, sc_off, "; plots area-normalised" if args.area_norm else ""), ""]
     explorer = []   # per-bin numbers for chi2_explorer.html
     for stage in stages:
