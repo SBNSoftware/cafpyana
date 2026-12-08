@@ -79,6 +79,8 @@ def main():
                 a_.set_ylabel("")
             if sf is sub[0]:
                 h, l = ax[0, 0].get_legend_handles_labels()
+                # the truth category is fixed at the signal FV, not the column's reco FV
+                l = ["true vertex outside\nthe %g cm FV" % cuts.SIGNAL_FV_INSET if x == "outside FV" else x for x in l]
                 ax[0, -1].legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False)
         for i in args.insets:
             km, kd, ko = keep[i]
