@@ -91,7 +91,7 @@ def _mip(col):
     return lambda d: d[col] / DQDX_MIP
 
 
-MAX_BINS = 15   # per variable: the selected MC sample is small (wider ranges: coarsened below)
+MAX_BINS = 20   # per variable: the selected MC sample is small (wider ranges: coarsened below)
 LOG_Y = set()   # variables drawn with a log y axis (none since nue_score leaves out the -15 spike)
 VARIABLES = [   # name, column or function of the candidate frame, bins, axis label; NaN entries are not drawn
     ("nu_x", "nu_x", np.linspace(-200, 200, 21), "reco vertex x [cm]"),
