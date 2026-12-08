@@ -102,9 +102,9 @@ CATEGORY_LABELS = {
     5: "0 showers",
     6: "Primary muon (CC numu)",
     7: "CC nue (primary e)",
-    8: "Outside AV, not 1g",
+    8: "True vertex outside the FV (< 10 cm in or outside the AV), not dirt 1g",
     9: "Cosmic / unmatched",
-    11: "1g, not signal (vertex or conversion < 10 cm in)",
+    11: "1g, vertex in the FV, conversion < 10 cm in",
     12: "1g from outside the AV (dirt)",
     13: "1g + escaping photon (not contained)",
 }
@@ -124,7 +124,7 @@ def truth_category(df):
     conds = [
         (is_cosmic(df), 9),
         (~true_in_active(df) & one_shower_in_fv(df), 12),
-        (~true_in_active(df), 8),
+        (~true_in_fv(df), 8),   # every non-cosmic true vertex outside the FV, whatever the interaction
         (df.true_ne > 0, 7),
         (df.true_nmu > 0, 6),
         (sig & ncdelta, 0),

@@ -64,7 +64,7 @@ GROUPS = [   # label, truth categories, colour
     ("CC $\\nu_e$", [7], "#1baf7a"),
     ("Primary $\\mu$ (CC $\\nu_\\mu$)", [6], "#eda100"),
     ("Cosmic / unmatched", [9], "#e34948"),
-    ("Other bkg (0 showers, outside AV, dirt, 1$\\gamma$ outside FV)", [5, 8, 11, 12], "#008300"),
+    ("Other bkg (0 showers, true vertex outside the FV, 1$\\gamma$ converting < 10 cm in)", [5, 8, 11, 12], "#008300"),
 ]
 
 SCORES = [   # cut name in cuts.UB_SELECTION, column, label, bins, threshold, kept side
@@ -117,8 +117,8 @@ ENERGY_GROUPS = [   # the composition plot's groups, for the final energy distri
     ("escaping γ", [13], "#5c3317"),
     ("primary μ (CC νμ)", [6], "#eda100"),
     ("CC νe", [7], "#1baf7a"),
-    ("outside FV", [8, 11, 12], "#e87ba4"),
-    ("other", [5, 9], "#a3a29d"),   # no reconstructable photon, cosmic / unmatched
+    ("outside FV", [8, 12], "#e87ba4"),   # true vertex outside the FV (dirt included)
+    ("other", [5, 9, 11], "#a3a29d"),   # no reconstructable photon, cosmic / unmatched, 1γ converting < 10 cm in
 ]
 
 
@@ -285,9 +285,9 @@ COMPOSITION = [   # label, truth categories, colour
     ("primary μ (CC νμ)", [6], "#eda100"),
     ("escaping γ", [13], "#5c3317"),
     ("CC νe", [7], "#1baf7a"),
-    ("outside FV", [8, 11, 12], "#e87ba4"),   # outside AV not 1γ, 1γ from outside the AV, 1γ < 10 cm in
+    ("outside FV", [8, 12], "#e87ba4"),      # true vertex outside the FV (dirt included)
     ("no reconstructable photon", [5], "#7f5bd5"),
-    ("other", [9], "#a3a29d"),               # cosmic / unmatched
+    ("other", [9, 11], "#a3a29d"),           # cosmic / unmatched, 1γ with the vertex in the FV converting < 10 cm in
 ]
 INK = "#1f1f1e"
 
@@ -524,8 +524,9 @@ def load_cached(inputs, uboone_bdt, cache=None, nproc=None):
     """cutflow.load, through the pickles in cache (written on the first run)."""
     if cache and os.path.exists(os.path.join(cache, "w_ub.pkl")):
         print("reading the candidates from %s" % cache)
-        return (pd.read_pickle(os.path.join(cache, "w_ub.pkl")), pd.read_pickle(os.path.join(cache, "m.pkl")),
-                float(open(os.path.join(cache, "pot.txt")).read()))
+        w, m = pd.read_pickle(os.path.join(cache, "w_ub.pkl")), pd.read_pickle(os.path.join(cache, "m.pkl"))
+        w["cat"], m["cat"] = cuts.truth_category(w), cuts.truth_category(m)   # the current definitions, not the cached ones
+        return w, m, float(open(os.path.join(cache, "pot.txt")).read())
     w, m, pot = cutflow.load(inputs, uboone_bdt, nproc=nproc)
     if cache:
         os.makedirs(cache, exist_ok=True)
