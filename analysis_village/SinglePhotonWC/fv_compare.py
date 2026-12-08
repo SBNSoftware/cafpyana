@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Data / MC at the preselection for several reco FV wall insets, side by side (one column per inset;
 plot_data_mc's prediction, band and chi2). The cathode inset and the signal definition are unchanged.
-Default variable: the front of the detector (vertex z 0-50 cm, 2.5 cm bins); --variables adds
+Default: the front of the detector (vertex z 0-50 cm, 2.5 cm bins) with the full z range below it; --variables adds
 plot_data_mc.VARIABLES (not the uB BDT ones: no BDT scoring here). Writes fv_compare_<variable>.png.
 
   python analysis_village/SinglePhotonWC/fv_compare.py --mc $MCDIR --onbeam $ONBEAMDIR --offbeam $OFFBEAMDIR \\
@@ -59,24 +59,31 @@ def main():
     print(line)
     keep = {i: (presel(mc, i), presel(on, i), presel(off, i)) for i in args.insets}
 
-    for name, var, bins, label in variables:
-        n = len(args.insets)
-        fig, ax = plt.subplots(2, n, figsize=(7.5 * n + 4, 8), sharex="col", squeeze=False,
-                               gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05, wspace=0.18))
-        for j, i in enumerate(args.insets):
+    nuz = [v for v in P.VARIABLES if v[0] == "nu_z"]
+    groups = [[FRONT] + nuz] + [[v] for v in variables[1:] if v[0] != "nu_z"]   # front z with the full z range below it
+    n = len(args.insets)
+    for rows in groups:
+        fig = plt.figure(figsize=(7.5 * n + 4, 8.5 * len(rows)))
+        sub = fig.subfigures(len(rows), 1, hspace=0.04, squeeze=False)[:, 0]
+        for sf, (name, var, bins, label) in zip(sub, rows):
+            ax = sf.subplots(2, n, sharex="col", squeeze=False, gridspec_kw=dict(height_ratios=[3, 1], hspace=0.05, wspace=0.18))
+            for j, i in enumerate(args.insets):
+                km, kd, ko = keep[i]
+                Wm = None if W is None else (W[0][km], W[1])
+                P.plot_one(name, var, bins, label, "presel", "FV %g cm" % i, mc[km], off[ko], on[kd], sc_mc, sc_off,
+                           None, False, W=Wm, axes=(ax[0, j], ax[1, j]))
+            top = max(a_.get_ylim()[1] for a_ in ax[0])
+            for a_ in ax[0]:
+                a_.set_ylim(0, top)   # same y scale: the insets differ only near the walls
+            for a_ in ax[:, 1:].ravel():
+                a_.set_ylabel("")
+            if sf is sub[0]:
+                h, l = ax[0, 0].get_legend_handles_labels()
+                ax[0, -1].legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False)
+        for i in args.insets:
             km, kd, ko = keep[i]
-            Wm = None if W is None else (W[0][km], W[1])
-            P.plot_one(name, var, bins, label, "presel", "FV %g cm" % i, mc[km], off[ko], on[kd], sc_mc, sc_off,
-                       None, False, W=Wm, axes=(ax[0, j], ax[1, j]))
             print("FV %4g cm: MC %8.1f  off-beam %8.1f  on-beam %d" % (i, km.sum() * sc_mc, ko.sum() * sc_off, kd.sum()))
-        top = max(a_.get_ylim()[1] for a_ in ax[0])
-        for a_ in ax[0]:
-            a_.set_ylim(0, top)   # same y scale: the insets differ only near the walls
-        for a_ in ax[:, 1:].ravel():
-            a_.set_ylabel("")
-        h, l = ax[0, 0].get_legend_handles_labels()
-        ax[0, -1].legend(h[::-1], l[::-1], fontsize=fs(12), loc="upper left", bbox_to_anchor=(1.02, 1.0), frameon=False)
-        out = os.path.join(args.outdir, "fv_compare_%s.png" % name)
+        out = os.path.join(args.outdir, "fv_compare_%s.png" % rows[0][0])
         fig.savefig(out, dpi=110, bbox_inches="tight")
         plt.close(fig)
         print("wrote", out)
