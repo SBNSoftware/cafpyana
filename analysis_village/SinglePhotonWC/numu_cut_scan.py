@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """The coworker's numu CC selection (coworker_numucc.py: FV 2 cm, cathode 4 cm) with the numu_score cut loosened in
-steps: data / MC of the reco vertex z for each cut, and the data / MC p-value as a function of the cut.
+steps (--cuts; default 0.9, 0, -1, -3 and no cut): data / MC of the reco vertex z for each cut, and the data / MC
+p-value as a function of the cut. Memory-light (stays well under 2 GB with the full MC): only the columns the selection
+and the plots use are read, and the systematic weights are streamed in batches of files -- each batch's per-bin
+per-universe sums are added for every cut and the batch dropped, so the weight matrix is never held whole.
   numu_cut_scan_nu_z.pdf        one coworker-style page (mimic) per cut, z 0-500 cm in 10 cm bins
   numu_cut_scan_nu_z_front.pdf  the same, z 0-60 cm in 2.5 cm bins
   numu_cut_scan_pvalues.png     p-value (statistics only and full flux + GENIE covariance) and data / prediction vs the cut
@@ -8,7 +11,7 @@ steps: data / MC of the reco vertex z for each cut, and the data / MC p-value as
 "No cut" (the last point) is the selection without any numu_score requirement.
 
   python analysis_village/SinglePhotonWC/numu_cut_scan.py --mc $MCDIR --onbeam $ONBEAMDIR --offbeam $OFFBEAMDIR \\
-      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cut-max 0.9 --cut-min -6.0 --step 0.2]
+      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cuts 0.9 0 -1 -3] [--batch-files 25]
 """
 
 import argparse
@@ -24,11 +27,76 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from analysis_village.SinglePhotonWC import cutflow, plot_data_mc as P  # noqa: E402
+from analysis_village.SinglePhotonWC import cutflow, dfio, plot_data_mc as P  # noqa: E402
 from analysis_village.SinglePhotonWC import coworker_numucc as CW  # noqa: E402
 
 VARS = [("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
         ("nu_z_front", "nu_z", np.arange(0.0, 60.1, 2.5), "Reco Neutrino Vertex z, front (cm)")]
+WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "tmatch_idx"]
+NU_COLS = ["true_pdg", "true_isnc", "true_iscc", "true_vtx_x", "true_vtx_y", "true_vtx_z"]
+
+
+def light_load(inputs, ismc, nproc):
+    """(candidates with WC_COLS [+ NU_COLS truth], POT, off-beam gates): cutflow.load / plot_data_mc.load_data with only
+    the columns used here, selected per file."""
+    files = dfio.expand_inputs(inputs)
+    keys = ["wc", "mcnu"] if ismc else ["wc", "hdr"]
+
+    def select(k, d):
+        if k == "wc":
+            return d[[c for c in WC_COLS if c in d]]
+        if k == "mcnu":
+            return d[[c for c in NU_COLS if c in d]]
+        return d
+    fr, totals = dfio.load(files, keys=keys, nproc=nproc, select=select)
+    w = fr["wc"]
+    w["wc_valid"] = 1   # a candidate implies Wire-Cell output
+    if ismc:
+        m = fr["mcnu"]; m.index = m.index.set_names(cutflow.NU_KEY)
+        w = w.join(m, on=cutflow.NU_KEY)
+        return w, totals.pot.sum(), 0
+    h = fr["hdr"]
+    return (w, h.pot.sum(), h.noffbeambnb.sum()) if len(h) else (w, totals.pot.sum(), 0)
+
+
+def weight_sums(inputs, mc, cut_masks, bin_of, nbins, batch, nproc):
+    """{(cut index, variable): (per-bin per-universe sums, per-bin counts)} and the weight columns, streamed over the MC
+    files batch by batch (rows of mc: its 'file' level = position in the file list)."""
+    files = dfio.expand_inputs(inputs)
+    key = next((k for k in cutflow.WEIGHT_KEYS if k in dfio.file_keys(files[0])), None)
+    if key is None:
+        return None, None
+    fidx = mc.index.get_level_values("file").to_numpy()
+    nukey = mc.reset_index()[cutflow.NU_KEY].fillna(-1).astype(int)
+    acc, cols = {}, None
+    for b0 in range(0, len(files), batch):
+        rows = np.flatnonzero((fidx >= b0) & (fidx < b0 + batch))
+        if not len(rows):
+            continue
+        keep = nukey.iloc[rows].copy(); keep["file"] -= b0   # batch-local file ids, as dfio.load numbers them
+
+        def select(k, d, keep=pd.MultiIndex.from_frame(keep)):
+            if k != key:
+                return d
+            d.index = d.index.set_names(cutflow.NU_KEY)
+            d = d.loc[:, [cutflow.syst_group(n) in P.SYST for n in d.columns.get_level_values(0)]]
+            return d[d.index.isin(keep)]
+        fr, _ = dfio.load(files[b0:b0 + batch], keys=[key], nproc=nproc, select=select)
+        wb = fr[key]
+        if cols is None:
+            cols = wb.columns
+        Wb = wb.reindex(columns=cols).reindex(pd.MultiIndex.from_frame(keep)).fillna(1.0).to_numpy(np.float32)  # cosmics: 1
+        del fr, wb
+        for (ci, name), _ in [((ci, n), None) for ci in range(len(cut_masks)) for n, *_ in VARS]:
+            b = np.where(cut_masks[ci][rows], bin_of[name][rows], -1)
+            N, nom = cutflow.bin_sums(Wb, b, nbins[name])
+            if (ci, name) in acc:
+                acc[(ci, name)][0][:] += N; acc[(ci, name)][1][:] += nom
+            else:
+                acc[(ci, name)] = [N, nom]
+        del Wb
+        print("  weights: files %d-%d of %d" % (b0, min(b0 + batch, len(files)) - 1, len(files)))
+    return acc, cols
 
 
 def main():
@@ -37,52 +105,48 @@ def main():
     ap.add_argument("--onbeam", nargs="+", required=True)
     ap.add_argument("--offbeam", nargs="+", required=True)
     ap.add_argument("-o", "--outdir", default="numu_cut_scan")
-    ap.add_argument("--cut-max", type=float, default=0.9)
-    ap.add_argument("--cut-min", type=float, default=-6.0)   # the scores reach about -6
-    ap.add_argument("--step", type=float, default=0.2)
+    ap.add_argument("--cuts", type=float, nargs="+", default=[0.9, 0.0, -1.0, -3.0], help="numu_score > cut; 'no cut' is always added")
     ap.add_argument("--fv-margin", type=float, default=CW.FV_MARGIN)
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
+    ap.add_argument("--batch-files", type=int, default=25, help="MC files per weight batch (memory vs speed)")
     ap.add_argument("--no-syst", action="store_true")
-    ap.add_argument("-j", "--nproc", type=int)
+    ap.add_argument("-j", "--nproc", type=int, default=2, help="reader processes (each holds a file; default 2 to keep memory low)")
     args = ap.parse_args()
     CW.FV_MARGIN = args.fv_margin
     os.makedirs(args.outdir, exist_ok=True)
-    cuts = list(np.round(np.arange(args.cut_max, args.cut_min - 1e-9, -args.step), 3)) + [None]
+    cuts = sorted(args.cuts, reverse=True) + [None]
 
-    mc, _, pot_mc = P.load_mc(args.mc, None, nproc=args.nproc)
-    on, pot_on, _ = P.load_data(args.onbeam, args.nproc, uboone_bdt=False)
-    off, _, gates = P.load_data(args.offbeam, args.nproc, uboone_bdt=False)
-    sc_mc, _, line = P.normalisation(mc, on, off, pot_mc, pot_on, gates)
+    mc, pot_mc, _ = light_load(args.mc, True, args.nproc)
+    on, pot_on, _ = light_load(args.onbeam, False, args.nproc)
+    off, _, gates = light_load(args.offbeam, False, args.nproc)
+    if not (pot_on > 0 and gates > 0):
+        sys.exit("no on-beam POT or off-beam gates in the hdr tables")
+    sc_mc = pot_on / pot_mc
     pot_off = gates * (args.pot_per_gate or P.N_GATES_ON_PER_5E12POT * 5e12)
     sc_off = pot_on / pot_off
-    print(line)
+    print("MC POT %.4g, on-beam POT %.4g, off-beam %d gates = %.4g POT-equivalent" % (pot_mc, pot_on, gates, pot_off))
     # the selection without the score cut (the last CW stage is the score cut)
-    base = {k: CW.stages(d)[-2][1].to_numpy() for k, d in (("mc", mc), ("on", on), ("off", off))}
-    mc, on, off = mc[base["mc"]], on[base["on"]], off[base["off"]]
-    W = None
-    if not args.no_syst:
-        wgt = cutflow.load_weights(args.mc, keep=pd.MultiIndex.from_frame(mc.reset_index()[cutflow.NU_KEY].fillna(-1).astype(int)),
-                                   nproc=args.nproc, groups=P.SYST)
-        if wgt is not None:
-            a = cutflow.align_weights(mc, wgt); W = (a.to_numpy(np.float32), a.columns); del wgt, a
+    mc, on, off = (d[CW.stages(d)[-2][1].to_numpy()] for d in (mc, on, off))
+    print("selected without the score cut: MC %d, on-beam %d, off-beam %d candidates" % (len(mc), len(on), len(off)))
 
-    # each candidate's bin per variable (-1: outside); a cut only sets its failing candidates to -1, so the covariance is
-    # computed from the full weight matrix every time -- no per-cut copy of it (~3 GB with the full MC)
-    bin_of = {}
+    masks = {k: [(d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool) for c in cuts]
+             for k, d in (("mc", mc), ("on", on), ("off", off))}
+    bin_of, nbins = {}, {}
     for name, var, bins, _ in VARS:
-        x = P.values(mc, var)
+        x = P.values(mc, var); nb = len(bins) - 1
         b = np.where(np.isfinite(x), np.searchsorted(bins, np.nan_to_num(x), "right") - 1, -1)
-        bin_of[name] = np.where((b >= 0) & (b < len(bins) - 1), b, -1)
-        rows = []
+        bin_of[name], nbins[name] = np.where((b >= 0) & (b < nb), b, -1), nb
+    acc, cols = (None, None) if args.no_syst else weight_sums(args.mc, mc, masks["mc"], bin_of, nbins, args.batch_files, args.nproc)
+
+    rows = []
     pdfs = {name: PdfPages(os.path.join(args.outdir, "numu_cut_scan_%s.pdf" % name)) for name, *_ in VARS}
-    for c in cuts:
-        km, ko, kd = ((d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool) for d in (mc, off, on))
+    for ci, c in enumerate(cuts):
+        km, ko, kd = masks["mc"][ci], masks["off"][ci], masks["on"][ci]
         lab = "numu_score > %g" % c if c is not None else "no numu_score cut"
         r = dict(cut=c if c is not None else np.nan, label=lab)
         for name, var, bins, xlabel in VARS:
-            nb = len(bins) - 1
-            cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(km, bin_of[name], -1), nb) if W is not None
-                   else np.zeros((nb, nb)))
+            nb = nbins[name]
+            cov = (sc_mc ** 2 * cutflow.cov_from_sums(*acc[(ci, name)], cols) if acc is not None else np.zeros((nb, nb)))
             cs, cf, ndf, nd, npred = CW.mimic(name, var, bins, xlabel, mc[km], off[ko], on[kd], sc_mc, sc_off, pot_on, pot_mc,
                                               pot_off, gates, None, args.outdir, pdf=pdfs[name],
                                               title="FV %g cm, %s" % (CW.FV_MARGIN, lab), cov=cov)
@@ -99,14 +163,14 @@ def main():
 
     # p-value and data / prediction vs the cut; "no cut" drawn one step below the loosest cut
     x = t.cut.to_numpy(float).copy()
-    x[np.isnan(x)] = args.cut_min - args.step
+    x[np.isnan(x)] = min(args.cuts) - 1.0
     fig, (a, b) = plt.subplots(2, 1, figsize=(10, 9), sharex=True, gridspec_kw=dict(height_ratios=[2, 1], hspace=0.06))
     for name, col, lab in (("nu_z", "#2a78d6", "z 0-500 cm, 10 cm bins"), ("nu_z_front", "#eb6834", "z 0-60 cm, 2.5 cm bins")):
         a.plot(x, t["%s_p_full" % name], "o-", color=col, label="%s: stat. + flux + GENIE (full cov.)" % lab)
         a.plot(x, t["%s_p_stat" % name], "o--", color=col, mfc="none", label="%s: stat. only" % lab)
         b.plot(x, t["%s_ratio" % name], "o-", color=col, label=lab)
     a.set_yscale("log")   # p-values span orders of magnitude
-    a.axhline(0.05, color="#7a7974", lw=1, ls=":"); a.text(args.cut_max, 0.05, " p = 0.05", va="bottom", ha="right", color="#7a7974")
+    a.axhline(0.05, color="#7a7974", lw=1, ls=":"); a.text(max(args.cuts), 0.05, " p = 0.05", va="bottom", ha="right", color="#7a7974")
     a.set_ylabel("data / MC p-value"); a.legend(fontsize=9.5, frameon=False); a.grid(alpha=0.3, ls=":")
     a.set_title("Coworker selection (FV %g cm, cathode %g cm): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE), loc="left", fontsize=12)
     b.axhline(1, color="k", lw=0.8); b.set_ylabel("data / pred. (total)"); b.grid(alpha=0.3, ls=":"); b.legend(fontsize=9.5, frameon=False)
@@ -115,6 +179,7 @@ def main():
     out = os.path.join(args.outdir, "numu_cut_scan_pvalues.png")
     fig.savefig(out, dpi=120, bbox_inches="tight"); plt.close(fig)
     print("wrote", out, "and the PDFs / CSV in", args.outdir)
+
 
 
 if __name__ == "__main__":

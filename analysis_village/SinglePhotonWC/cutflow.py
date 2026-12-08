@@ -127,11 +127,22 @@ def syst_cov(W, cols, b, nbins):
     candidate's bin (outside 0..nbins-1: not counted). Summed over the knobs,
     each as in syst_unc: multisim universes (mean outer product), cv / ps1 /
     ms1 (the larger shift), morph."""
+    N, nom = bin_sums(W, b, nbins)
+    return cov_from_sums(N, nom, cols)
+
+
+def bin_sums(W, b, nbins):
+    """(per-bin sums of the weight columns, per-bin candidate counts) for the candidates' bins b (outside: not counted);
+    additive over candidate subsets, so a large sample can be summed in pieces (numu_cut_scan.py)."""
     from scipy import sparse
     ok = (b >= 0) & (b < nbins)
     M = sparse.csr_matrix((np.ones(ok.sum()), (b[ok], np.flatnonzero(ok))), shape=(nbins, len(b)))
-    N = np.asarray(M @ W, dtype=float)
-    nom = np.bincount(b[ok], minlength=nbins).astype(float)
+    return np.asarray(M @ W, dtype=float), np.bincount(b[ok], minlength=nbins).astype(float)
+
+
+def cov_from_sums(N, nom, cols):
+    """syst_cov from bin_sums' output (summed over pieces)."""
+    nbins = len(nom)
     C = np.zeros((nbins, nbins))
     knob = cols.get_level_values(0)
     for k in knob.unique():
