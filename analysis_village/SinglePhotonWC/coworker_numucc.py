@@ -29,6 +29,7 @@ from matplotlib.lines import Line2D
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, cutflow, plot_data_mc as P  # noqa: E402
 
+DIRT = True   # --no-dirt: no dirt uncertainty (as the coworker's figure)
 CONTAINED = False   # --contained: + match_isFC == 1 before the score cut (the notebook's APPLY_CONTAINMENT)
 FV_MARGIN, CATHODE, NUMU_MIN = 2.0, 4.0, 0.9   # 2 cm: the coworker's figure (the notebook has used 7 cm since 2026-10-23)
 BEAM_WINDOW_US = (0.2, 2.2)   # Wire-Cell's beam_pref window; set to the notebook's BEAM_WINDOW_MIN/MAX_US if they differ
@@ -76,6 +77,8 @@ def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_of
     if cov is None:   # else: the flux + GENIE covariance given (numu_cut_scan.py computes it without copying the weights)
         cov = (sc_mc ** 2 * cutflow.syst_cov(W[0], W[1], np.where(np.isfinite(xm), np.searchsorted(bins, np.nan_to_num(xm), "right") - 1, -1),
                                          len(bins) - 1) if W is not None else np.zeros((len(bins) - 1,) * 2))
+    if DIRT:   # 100% normalisation of the dirt (true vertex outside the active volume); --no-dirt: the coworker's plot
+        cov = cov + cutflow.dirt_cov(xm, cutflow.is_dirt(m), bins, sc_mc)
     ok = pred > 0; r = (hd - pred)[ok]
     chi_stat = float(np.sum(r ** 2 / np.maximum(hd[ok] + v_mc[ok], 1e-9)))
     C = np.diag(np.maximum(hd + v_mc, 1e-9)) + cov
@@ -95,11 +98,11 @@ def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_of
     h, l = a.get_legend_handles_labels()
     h = [Line2D([], [], marker="o", color="k", ls="")] + h[::-1] + [Patch(facecolor="none", edgecolor="#555555", hatch="////"),
                                                                      Patch(facecolor="none", edgecolor="#e8706a", hatch="\\\\\\\\")]
-    l = ["On-beam data (%d, POT=%.3e)" % (hd.sum(), pot_on)] + l[::-1] + ["MC stat. unc.", "Pred. unc.: stat. $\\oplus$ Flux + GENIE syst."]
+    l = ["On-beam data (%d, POT=%.3e)" % (hd.sum(), pot_on)] + l[::-1] + ["MC stat. unc.", "Pred. unc.: stat. $\\oplus$ Flux + GENIE%s syst." % (" + dirt" if DIRT else "")]
     a.legend(h, l, fontsize=9.5, loc="upper right", framealpha=0.9)
-    a.text(0.98, 0.56, "stat. only: $\\chi^2$/ndof = %.1f/%d = %.2f\nstat. $\\oplus$ Flux + GENIE syst. (full cov.): $\\chi^2$/ndof = %.1f/%d = %.2f (p = %.2g)\n"
+    a.text(0.98, 0.56, "stat. only: $\\chi^2$/ndof = %.1f/%d = %.2f\nstat. $\\oplus$ Flux + GENIE%s syst. (full cov.): $\\chi^2$/ndof = %.1f/%d = %.2f (p = %.2g)\n"
            "On-beam data: %.3e POT\nOff-beam data: %.3e POT-equiv. (%d gates)\nMC CV: %.3e POT\ndata / pred. = %.3f"
-           % (chi_stat, ndf, chi_stat / ndf, chi_full, ndf, chi_full / ndf, stats.chi2.sf(chi_full, ndf), pot_on, pot_off, gates, pot_mc,
+           % (chi_stat, ndf, chi_stat / ndf, " + dirt" if DIRT else "", chi_full, ndf, chi_full / ndf, stats.chi2.sf(chi_full, ndf), pot_on, pot_off, gates, pot_mc,
               hd.sum() / pred.sum()), transform=a.transAxes, ha="right", va="top", fontsize=9.5,
            bbox=dict(facecolor="white", edgecolor="#cccccc", alpha=0.9))
     a.set_ylabel("Number of Candidates", weight="bold"); a.set_ylim(0, 2.3 * max(pred.max(), hd.max())); a.grid(alpha=0.3, ls=":")
@@ -148,11 +151,13 @@ def main():
     ap.add_argument("--fv-margin", type=float, default=FV_MARGIN, help="FV margin from the walls [cm], reco and truth (default %g: "
                     "the coworker's figure; the notebook now uses 7)" % FV_MARGIN)
     ap.add_argument("--contained", action="store_true", help="+ Wire-Cell fully contained (match_isFC == 1) before the score cut")
+    ap.add_argument("--no-dirt", action="store_true", help="no 100%% dirt normalisation uncertainty (the coworker's figure)")
     ap.add_argument("--no-syst", action="store_true", help="MC statistics only in the band and the chi2")
     ap.add_argument("-j", "--nproc", type=int)
     args = ap.parse_args()
     globals()["FV_MARGIN"] = args.fv_margin   # in_fv reads it
     globals()["CONTAINED"] = args.contained
+    globals()["DIRT"] = not (args.no_dirt or args.no_syst)
     os.makedirs(args.outdir, exist_ok=True)
 
     mc, _, pot_mc = P.load_mc(args.mc, None, nproc=args.nproc)

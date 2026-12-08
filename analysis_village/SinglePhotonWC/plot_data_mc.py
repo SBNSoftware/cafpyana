@@ -6,7 +6,8 @@ others or all of VARIABLES), at the preselection: on-beam
 data (points, Poisson errors) over the prediction, stacked by truth category
 (MC, scaled to the on-beam POT) plus off-beam data (scaled to the on-beam
 spills), with the prediction's uncertainty (MC statistics, flux and cross
-section (GENIE) weights, a 3% MC normalisation as a detector placeholder) as a hatched band and a data / prediction ratio
+section (GENIE) weights, a 3% MC normalisation as a detector placeholder, a 100% normalisation of the dirt (true
+vertex outside the active volume)) as a hatched band and a data / prediction ratio
 panel; chi2 with the full flux + cross-section covariance, and its p-value.
 The x range is cut to the bins the stage's MC fills; no under/overflow bins,
 the number of entries outside each range is printed. Linear axes.
@@ -242,6 +243,8 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     if W is not None and not area_norm:   # detector placeholder: MC normalisation (no shape information, so not with area_norm)
         h = np.histogram(x_mc[fin], bins)[0] * sc_mc
         cov_det = cutflow.DETSYS_FRAC ** 2 * np.outer(h, h)
+    if W is not None:   # dirt: 100% normalisation of the MC with the true vertex outside the active volume (shapes too)
+        cov_det = cov_det + cutflow.dirt_cov(x_mc[fin], cutflow.is_dirt(mc)[fin], bins, sc_mc)
     mc, x_mc = mc[fin], x_mc[fin]; x_off = x_off[np.isfinite(x_off)]
     stacks, weights, labels, colors = [], [], [], []
     for lab, cats, col in ENERGY_GROUPS:   # the slide groups of the final shower-energy plot
@@ -270,7 +273,7 @@ def plot_one(name, var, bins, label, stage, title, mc, off, on, sc_mc, sc_off, o
     a.hist(stacks, bins=bins, weights=weights, stacked=True, color=colors, label=labels, edgecolor="white", linewidth=0.5)
     a.fill_between(bins, np.r_[pred - err, (pred - err)[-1]], np.r_[pred + err, (pred + err)[-1]], step="post",
                    facecolor="none", edgecolor="#3d3c39", hatch="////", linewidth=0,
-                   label=("MC stat. + flux + xsec unc." if area_norm else "MC stat. + flux + xsec + det. unc.")
+                   label=("MC stat. + flux + xsec + dirt unc." if area_norm else "MC stat. + flux + xsec + det. + dirt unc.")
                    if W is not None else "MC stat. unc.")
     c = 0.5 * (bins[1:] + bins[:-1]); w_bin = np.diff(bins) / 2
     if blind:

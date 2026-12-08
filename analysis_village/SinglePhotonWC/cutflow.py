@@ -80,6 +80,21 @@ WEIGHT_KEYS = ("wgt", "slimwgt")   # full / slim systematic weights, index as mc
 SYST_GROUPS = {"flux": "flux", "genie": "cross section (GENIE)", "g4": "hadron reinteractions (Geant4)",
                "detector": "detector (placeholder: 3% normalisation)"}
 DETSYS_FRAC = 0.03   # placeholder for the detector systematics: a flat, fully correlated normalisation on the MC
+# Dirt: neutrino interactions with the true vertex outside the active volume (the non-instrumented argon, the cryostat,
+# the hall), a fully correlated 100% normalisation uncertainty on that MC component, as in earlier analyses.
+DIRT_FRAC = 1.0
+
+
+def is_dirt(df):
+    """Boolean array: MC rows whose true neutrino vertex is outside the active volume (cosmics, NaN vertex: not dirt)."""
+    d = cuts.dist_to_active_boundary(df.true_vtx_x, df.true_vtx_y, df.true_vtx_z)
+    return np.isfinite(d) & (d <= 0)
+
+
+def dirt_cov(x, dirt, bins, scale):
+    """DIRT_FRAC normalisation covariance of the dirt rows (mask dirt) of the values x in bins, scaled by scale."""
+    h = np.histogram(np.asarray(x, float)[np.asarray(dirt, bool)], bins)[0] * scale
+    return DIRT_FRAC ** 2 * np.outer(h, h)
 
 
 def load_weights(inputs, keep=None, nproc=None, groups=None):

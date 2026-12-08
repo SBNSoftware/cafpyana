@@ -33,7 +33,7 @@ from analysis_village.SinglePhotonWC import coworker_numucc as CW  # noqa: E402
 VARS = [("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
         ("nu_z_front", "nu_z", np.arange(0.0, 60.1, 2.5), "Reco Neutrino Vertex z, front (cm)")]
 WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "match_isFC", "tmatch_idx"]
-NU_COLS = ["true_pdg", "true_isnc", "true_iscc", "true_vtx_x", "true_vtx_y", "true_vtx_z"]
+NU_COLS = ["true_E", "true_pdg", "true_isnc", "true_iscc", "true_vtx_x", "true_vtx_y", "true_vtx_z"]
 
 
 def light_load(inputs, ismc, nproc):
@@ -110,10 +110,11 @@ def main():
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
     ap.add_argument("--batch-files", type=int, default=25, help="MC files per weight batch (memory vs speed)")
     ap.add_argument("--contained", action="store_true", help="+ Wire-Cell fully contained (match_isFC == 1) before the score cut")
+    ap.add_argument("--no-dirt", action="store_true", help="no 100%% dirt normalisation uncertainty (the coworker's figure)")
     ap.add_argument("--no-syst", action="store_true")
     ap.add_argument("-j", "--nproc", type=int, default=2, help="reader processes (each holds a file; default 2 to keep memory low)")
     args = ap.parse_args()
-    CW.FV_MARGIN, CW.CONTAINED = args.fv_margin, args.contained
+    CW.FV_MARGIN, CW.CONTAINED, CW.DIRT = args.fv_margin, args.contained, not (args.no_dirt or args.no_syst)
     os.makedirs(args.outdir, exist_ok=True)
     cuts = sorted(args.cuts, reverse=True) + [None]
 
