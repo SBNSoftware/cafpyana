@@ -198,7 +198,11 @@ def shower_contained(df):
 PRESELECTION = {
     "wc_valid": lambda df: df.wc_valid == 1,
     "fv": fv_cut,
-}   # charge_contained: not applied yet (which walls is open; the 10 cm all-wall version keeps ~36% of the signal)
+    # Wire-Cell's fully-contained flag (its own measured boundary; 2026-12-08). Nov30: keeps 63% of the preselected
+    # candidates, 90% of the signal; full selection 14.1% / 27.1% -> 13.2% / 28.3%. charge_contained (our 10 cm box,
+    # q_min_wall_dist) not applied: ~36% of the signal.
+    "contained_fc": lambda df: df.match_isFC == 1,
+}
 
 
 # --- MicroBooNE reference selection (microboone_single_photon_selection.yaml)

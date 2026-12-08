@@ -32,7 +32,7 @@ from analysis_village.SinglePhotonWC import coworker_numucc as CW  # noqa: E402
 
 VARS = [("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
         ("nu_z_front", "nu_z", np.arange(0.0, 60.1, 2.5), "Reco Neutrino Vertex z, front (cm)")]
-WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "tmatch_idx"]
+WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "match_isFC", "tmatch_idx"]
 NU_COLS = ["true_pdg", "true_isnc", "true_iscc", "true_vtx_x", "true_vtx_y", "true_vtx_z"]
 
 
@@ -109,10 +109,11 @@ def main():
     ap.add_argument("--fv-margin", type=float, default=CW.FV_MARGIN)
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
     ap.add_argument("--batch-files", type=int, default=25, help="MC files per weight batch (memory vs speed)")
+    ap.add_argument("--contained", action="store_true", help="+ Wire-Cell fully contained (match_isFC == 1) before the score cut")
     ap.add_argument("--no-syst", action="store_true")
     ap.add_argument("-j", "--nproc", type=int, default=2, help="reader processes (each holds a file; default 2 to keep memory low)")
     args = ap.parse_args()
-    CW.FV_MARGIN = args.fv_margin
+    CW.FV_MARGIN, CW.CONTAINED = args.fv_margin, args.contained
     os.makedirs(args.outdir, exist_ok=True)
     cuts = sorted(args.cuts, reverse=True) + [None]
 
@@ -126,7 +127,7 @@ def main():
     sc_off = pot_on / pot_off
     print("MC POT %.4g, on-beam POT %.4g, off-beam %d gates = %.4g POT-equivalent" % (pot_mc, pot_on, gates, pot_off))
     # the selection without the score cut (the last CW stage is the score cut)
-    mc, on, off = (d[CW.stages(d)[-2][1].to_numpy()] for d in (mc, on, off))
+    mc, on, off = (d[CW.stages(d)[-2][1].to_numpy()] for d in (mc, on, off))   # every cut but the score cut
     print("selected without the score cut: MC %d, on-beam %d, off-beam %d candidates" % (len(mc), len(on), len(off)))
 
     masks = {k: [(d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool) for c in cuts]
@@ -149,7 +150,7 @@ def main():
             cov = (sc_mc ** 2 * cutflow.cov_from_sums(*acc[(ci, name)], cols) if acc is not None else np.zeros((nb, nb)))
             cs, cf, ndf, nd, npred = CW.mimic(name, var, bins, xlabel, mc[km], off[ko], on[kd], sc_mc, sc_off, pot_on, pot_mc,
                                               pot_off, gates, None, args.outdir, pdf=pdfs[name],
-                                              title="FV %g cm, %s" % (CW.FV_MARGIN, lab), cov=cov)
+                                              title="FV %g cm%s, %s" % (CW.FV_MARGIN, ", fully contained" if CW.CONTAINED else "", lab), cov=cov)
             r.update({"%s_chi2_stat" % name: cs, "%s_chi2_full" % name: cf, "%s_ndf" % name: ndf,
                       "%s_p_stat" % name: stats.chi2.sf(cs, ndf), "%s_p_full" % name: stats.chi2.sf(cf, ndf),
                       "%s_data" % name: nd, "%s_pred" % name: npred, "%s_ratio" % name: nd / max(npred, 1e-9)})
@@ -172,7 +173,7 @@ def main():
     a.set_yscale("log")   # p-values span orders of magnitude
     a.axhline(0.05, color="#7a7974", lw=1, ls=":"); a.text(max(args.cuts), 0.05, " p = 0.05", va="bottom", ha="right", color="#7a7974")
     a.set_ylabel("data / MC p-value"); a.legend(fontsize=9.5, frameon=False); a.grid(alpha=0.3, ls=":")
-    a.set_title("Coworker selection (FV %g cm, cathode %g cm): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE), loc="left", fontsize=12)
+    a.set_title("Coworker selection (FV %g cm, cathode %g cm%s): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE, ", fully contained" if CW.CONTAINED else ""), loc="left", fontsize=12)
     b.axhline(1, color="k", lw=0.8); b.set_ylabel("data / pred. (total)"); b.grid(alpha=0.3, ls=":"); b.legend(fontsize=9.5, frameon=False)
     b.set_xlabel("numu_score > cut  (loosening to the right; rightmost point: no cut)")
     b.invert_xaxis()   # loosening to the right
