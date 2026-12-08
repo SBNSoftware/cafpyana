@@ -61,9 +61,10 @@ def category(df):
     return c
 
 
-def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_off, gates, W, out):
+def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_off, gates, W, out, pdf=None, title=None):
     """The coworker's figure: truth stack + off-beam, on-beam points, MC-stat and stat + flux + GENIE bands,
-    chi2 with statistics only and with the full flux + GENIE covariance."""
+    chi2 with statistics only and with the full flux + GENIE covariance. Saved as out/mimic_<name>.png, or as a page
+    of pdf (title on top). Returns (chi2 stat only, chi2 full covariance, ndf, data, prediction)."""
     xm, xo, xd = (P.values(df, var) for df in (m, o, d))
     cat = category(m).to_numpy()
     hs = [np.histogram(xm[cat == k], bins)[0] * sc_mc for k in range(len(CATS))]
@@ -106,9 +107,15 @@ def mimic(name, var, bins, label, m, o, d, sc_mc, sc_off, pot_on, pot_mc, pot_of
     rr.errorbar(c, hd / q, np.sqrt(hd) / q, fmt="o", color="k", ms=4, capsize=2)
     rr.axhline(1, color="k", lw=0.8); rr.set_ylim(0.75, 1.25); rr.grid(alpha=0.3, ls=":")
     rr.set_ylabel("Data / Pred."); rr.set_xlabel(label, weight="bold"); rr.set_xlim(bins[0], bins[-1])
+    if title:
+        a.set_title(title, loc="left", fontsize=11)
+    if pdf is not None:
+        pdf.savefig(fig, bbox_inches="tight"); plt.close(fig)
+        return chi_stat, chi_full, ndf, hd.sum(), pred.sum()
     fig.savefig(os.path.join(out, "mimic_%s.png" % name), dpi=120, bbox_inches="tight"); plt.close(fig)
     print("mimic_%s: data %.0f, prediction %.1f (%s), off-beam %.1f; chi2 stat %.1f/%d, full cov %.1f/%d"
           % (name, hd.sum(), pred.sum(), ", ".join("%.1f" % h_.sum() for h_ in hs), ho.sum(), chi_stat, ndf, chi_full, ndf))
+    return chi_stat, chi_full, ndf, hd.sum(), pred.sum()
 
 
 def stages(df):
