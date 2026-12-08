@@ -29,7 +29,7 @@ from matplotlib.lines import Line2D
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 from analysis_village.SinglePhotonWC import cuts, cutflow, plot_data_mc as P  # noqa: E402
 
-FV_MARGIN, CATHODE, NUMU_MIN = 7.0, 4.0, 0.9
+FV_MARGIN, CATHODE, NUMU_MIN = 2.0, 4.0, 0.9   # 2 cm: the coworker's figure (the notebook has used 7 cm since 2026-10-23)
 BEAM_WINDOW_US = (0.2, 2.2)   # Wire-Cell's beam_pref window; set to the notebook's BEAM_WINDOW_MIN/MAX_US if they differ
 VARIABLES = [   # the notebook's CANDIDATE_EXTRA_VARIABLES binning
     ("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
@@ -133,9 +133,12 @@ def main():
     ap.add_argument("-o", "--outdir", default="coworker")
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (default ours: N_GATES_ON_PER_5E12POT x 5e12 "
                     "= %.4g; the coworker's figure uses 5.602e18 / 1163817 = 4.814e12)" % (P.N_GATES_ON_PER_5E12POT * 5e12))
+    ap.add_argument("--fv-margin", type=float, default=FV_MARGIN, help="FV margin from the walls [cm], reco and truth (default %g: "
+                    "the coworker's figure; the notebook now uses 7)" % FV_MARGIN)
     ap.add_argument("--no-syst", action="store_true", help="MC statistics only in the band and the chi2")
     ap.add_argument("-j", "--nproc", type=int)
     args = ap.parse_args()
+    globals()["FV_MARGIN"] = args.fv_margin   # in_fv reads it
     os.makedirs(args.outdir, exist_ok=True)
 
     mc, _, pot_mc = P.load_mc(args.mc, None, nproc=args.nproc)
