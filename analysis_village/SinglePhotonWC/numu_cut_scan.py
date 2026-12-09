@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""The coworker's numu CC selection (coworker_numucc.py: FV 2 cm, cathode 4 cm) with the numu_score cut loosened in
+"""The coworker's numu CC selection (coworker_numucc.py) with our FV by default (10 cm, cathode 5 cm; --fv-margin 2
+--cathode 4: theirs) and the numu_score cut loosened in
 steps (--cuts; default 0.9, 0, -1, -3 and no cut): data / MC of the reco vertex z for each cut, and the data / MC
 p-value as a function of the cut. Memory-light (stays well under 2 GB with the full MC): only the columns the selection
 and the plots use are read, and the systematic weights are streamed in batches of files -- each batch's per-bin
@@ -27,7 +28,7 @@ import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-from analysis_village.SinglePhotonWC import cutflow, dfio, plot_data_mc as P  # noqa: E402
+from analysis_village.SinglePhotonWC import cuts, cutflow, dfio, plot_data_mc as P  # noqa: E402
 from analysis_village.SinglePhotonWC import coworker_numucc as CW  # noqa: E402
 
 VARS = [("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
@@ -106,7 +107,10 @@ def main():
     ap.add_argument("--offbeam", nargs="+", required=True)
     ap.add_argument("-o", "--outdir", default="numu_cut_scan")
     ap.add_argument("--cuts", type=float, nargs="+", default=[0.9, 0.0, -1.0, -3.0], help="numu_score > cut; 'no cut' is always added")
-    ap.add_argument("--fv-margin", type=float, default=CW.FV_MARGIN)
+    ap.add_argument("--fv-margin", type=float, default=cuts.FV_INSET, help="reco (and truth) FV margin from the walls [cm]; "
+                    "default %g, our preselection's (the coworker's: 2)" % cuts.FV_INSET)
+    ap.add_argument("--cathode", type=float, default=cuts.CATHODE_INSET, help="|x| > this [cm]; default %g, ours (the coworker's: 4)"
+                    % cuts.CATHODE_INSET)
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
     ap.add_argument("--batch-files", type=int, default=25, help="MC files per weight batch (memory vs speed)")
     ap.add_argument("--contained", action="store_true", help="+ Wire-Cell fully contained (match_isFC == 1) before the score cut")
@@ -116,11 +120,11 @@ def main():
     ap.add_argument("--no-syst", action="store_true")
     ap.add_argument("-j", "--nproc", type=int, default=2, help="reader processes (each holds a file; default 2 to keep memory low)")
     args = ap.parse_args()
-    CW.FV_MARGIN, CW.CONTAINED, CW.DIRT = args.fv_margin, args.contained, not (args.no_dirt or args.no_syst)
+    CW.FV_MARGIN, CW.CATHODE, CW.CONTAINED, CW.DIRT = args.fv_margin, args.cathode, args.contained, not (args.no_dirt or args.no_syst)
     os.makedirs(args.outdir, exist_ok=True)
-    cuts = sorted(args.cuts, reverse=True) + [None]
+    score_cuts = sorted(args.cuts, reverse=True) + [None]
     pes = sorted(set(args.flash_pe))
-    combos = [(pe, c) for pe in pes for c in cuts]   # (flash PE cut, numu_score cut)
+    combos = [(pe, c) for pe in pes for c in score_cuts]   # (flash PE cut, numu_score cut)
 
     mc, pot_mc, _ = light_load(args.mc, True, args.nproc)
     on, pot_on, _ = light_load(args.onbeam, False, args.nproc)
@@ -155,7 +159,7 @@ def main():
             cov = (sc_mc ** 2 * cutflow.cov_from_sums(*acc[(ci, name)], cols) if acc is not None else np.zeros((nb, nb)))
             cs, cf, ndf, nd, npred = CW.mimic(name, var, bins, xlabel, mc[km], off[ko], on[kd], sc_mc, sc_off, pot_on, pot_mc,
                                               pot_off, gates, None, args.outdir, pdf=pdfs[name],
-                                              title="FV %g cm%s, %s" % (CW.FV_MARGIN, ", fully contained" if CW.CONTAINED else "", lab), cov=cov)
+                                              title="FV %g cm, cathode %g cm%s, %s" % (CW.FV_MARGIN, CW.CATHODE, ", fully contained" if CW.CONTAINED else "", lab), cov=cov)
             r.update({"%s_chi2_stat" % name: cs, "%s_chi2_full" % name: cf, "%s_ndf" % name: ndf,
                       "%s_p_stat" % name: stats.chi2.sf(cs, ndf), "%s_p_full" % name: stats.chi2.sf(cf, ndf),
                       "%s_data" % name: nd, "%s_pred" % name: npred, "%s_ratio" % name: nd / max(npred, 1e-9)})
@@ -182,7 +186,7 @@ def main():
     a.set_yscale("log")   # p-values span orders of magnitude
     a.axhline(0.05, color="#7a7974", lw=1, ls=":"); a.text(max(args.cuts), 0.05, " p = 0.05", va="bottom", ha="right", color="#7a7974")
     a.set_ylabel("data / MC p-value"); a.legend(fontsize=8.5, frameon=False, ncol=2); a.grid(alpha=0.3, ls=":")
-    a.set_title("Coworker selection (FV %g cm, cathode %g cm%s): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE, ", fully contained" if CW.CONTAINED else ""), loc="left", fontsize=12)
+    a.set_title("numu CC selection (FV %g cm, cathode %g cm%s): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE, ", fully contained" if CW.CONTAINED else ""), loc="left", fontsize=12)
     b.axhline(1, color="k", lw=0.8); b.set_ylabel("data / pred. (total)"); b.grid(alpha=0.3, ls=":"); b.legend(fontsize=8.5, frameon=False, ncol=2)
     b.set_xlabel("numu_score > cut  (looser to the right; last point: no cut)")
     b.invert_xaxis()   # loosening to the right
