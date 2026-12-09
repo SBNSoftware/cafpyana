@@ -11,7 +11,7 @@ per-universe sums are added for every cut and the batch dropped, so the weight m
 "No cut" (the last point) is the selection without any numu_score requirement.
 
   python analysis_village/SinglePhotonWC/numu_cut_scan.py --mc $MCDIR --onbeam $ONBEAMDIR --offbeam $OFFBEAMDIR \\
-      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cuts 0.9 0 -1 -3] [--batch-files 25]
+      -o numu_cut_scan/ [--pot-per-gate 4.814e12] [--cuts 0.9 0 -1 -3] [--flash-pe 0 2000 3000] [--contained] [--batch-files 25]
 """
 
 import argparse
@@ -32,7 +32,7 @@ from analysis_village.SinglePhotonWC import coworker_numucc as CW  # noqa: E402
 
 VARS = [("nu_z", "nu_z", np.arange(0.0, 510.0, 10.0), "Reco Neutrino Vertex z (cm)"),
         ("nu_z_front", "nu_z", np.arange(0.0, 60.1, 2.5), "Reco Neutrino Vertex z, front (cm)")]
-WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "match_isFC", "tmatch_idx"]
+WC_COLS = ["nu_x", "nu_y", "nu_z", "numu_score", "flash_time_us", "flash_pe", "match_isFC", "tmatch_idx"]
 NU_COLS = ["true_E", "true_pdg", "true_isnc", "true_iscc", "true_vtx_x", "true_vtx_y", "true_vtx_z"]
 
 
@@ -110,6 +110,8 @@ def main():
     ap.add_argument("--pot-per-gate", type=float, help="off-beam POT-equivalent per gate (coworker_numucc.py)")
     ap.add_argument("--batch-files", type=int, default=25, help="MC files per weight batch (memory vs speed)")
     ap.add_argument("--contained", action="store_true", help="+ Wire-Cell fully contained (match_isFC == 1) before the score cut")
+    ap.add_argument("--flash-pe", type=float, nargs="+", default=[0.0], help="matched-flash PE > each value (0: none); every "
+                    "numu_score cut is run at each, one line each in the summary")
     ap.add_argument("--no-dirt", action="store_true", help="no 100%% dirt normalisation uncertainty (the coworker's figure)")
     ap.add_argument("--no-syst", action="store_true")
     ap.add_argument("-j", "--nproc", type=int, default=2, help="reader processes (each holds a file; default 2 to keep memory low)")
@@ -117,6 +119,8 @@ def main():
     CW.FV_MARGIN, CW.CONTAINED, CW.DIRT = args.fv_margin, args.contained, not (args.no_dirt or args.no_syst)
     os.makedirs(args.outdir, exist_ok=True)
     cuts = sorted(args.cuts, reverse=True) + [None]
+    pes = sorted(set(args.flash_pe))
+    combos = [(pe, c) for pe in pes for c in cuts]   # (flash PE cut, numu_score cut)
 
     mc, pot_mc, _ = light_load(args.mc, True, args.nproc)
     on, pot_on, _ = light_load(args.onbeam, False, args.nproc)
@@ -131,8 +135,8 @@ def main():
     mc, on, off = (d[CW.stages(d)[-2][1].to_numpy()] for d in (mc, on, off))   # every cut but the score cut
     print("selected without the score cut: MC %d, on-beam %d, off-beam %d candidates" % (len(mc), len(on), len(off)))
 
-    masks = {k: [(d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool) for c in cuts]
-             for k, d in (("mc", mc), ("on", on), ("off", off))}
+    masks = {k: [((d.numu_score > c).to_numpy() if c is not None else np.ones(len(d), bool)) & (d.flash_pe > pe).fillna(pe <= 0).to_numpy()
+                 for pe, c in combos] for k, d in (("mc", mc), ("on", on), ("off", off))}
     bin_of, nbins = {}, {}
     for name, var, bins, _ in VARS:
         x = P.values(mc, var); nb = len(bins) - 1
@@ -142,10 +146,10 @@ def main():
 
     rows = []
     pdfs = {name: PdfPages(os.path.join(args.outdir, "numu_cut_scan_%s.pdf" % name)) for name, *_ in VARS}
-    for ci, c in enumerate(cuts):
+    for ci, (pe, c) in enumerate(combos):
         km, ko, kd = masks["mc"][ci], masks["off"][ci], masks["on"][ci]
-        lab = "numu_score > %g" % c if c is not None else "no numu_score cut"
-        r = dict(cut=c if c is not None else np.nan, label=lab)
+        lab = ("numu_score > %g" % c if c is not None else "no numu_score cut") + (", flash PE > %g" % pe if pe > 0 else "")
+        r = dict(flash_pe_cut=pe, cut=c if c is not None else np.nan, label=lab)
         for name, var, bins, xlabel in VARS:
             nb = nbins[name]
             cov = (sc_mc ** 2 * cutflow.cov_from_sums(*acc[(ci, name)], cols) if acc is not None else np.zeros((nb, nb)))
@@ -156,7 +160,7 @@ def main():
                       "%s_p_stat" % name: stats.chi2.sf(cs, ndf), "%s_p_full" % name: stats.chi2.sf(cf, ndf),
                       "%s_data" % name: nd, "%s_pred" % name: npred, "%s_ratio" % name: nd / max(npred, 1e-9)})
         rows.append(r)
-        print("%-22s full z: p %.3g (stat %.3g), data/pred %.3f | front: p %.3g (stat %.3g), data/pred %.3f" % (
+        print("%-42s full z: p %.3g (stat %.3g), data/pred %.3f | front: p %.3g (stat %.3g), data/pred %.3f" % (
             lab, r["nu_z_p_full"], r["nu_z_p_stat"], r["nu_z_ratio"], r["nu_z_front_p_full"], r["nu_z_front_p_stat"], r["nu_z_front_ratio"]))
     for p in pdfs.values():
         p.close()
@@ -167,16 +171,20 @@ def main():
     x = t.cut.to_numpy(float).copy()
     x[np.isnan(x)] = min(args.cuts) - 1.0
     fig, (a, b) = plt.subplots(2, 1, figsize=(10, 9), sharex=True, gridspec_kw=dict(height_ratios=[2, 1], hspace=0.06))
-    for name, col, lab in (("nu_z", "#2a78d6", "z 0-500 cm, 10 cm bins"), ("nu_z_front", "#eb6834", "z 0-60 cm, 2.5 cm bins")):
-        a.plot(x, t["%s_p_full" % name], "o-", color=col, label="%s: stat. + flux + GENIE (full cov.)" % lab)
-        a.plot(x, t["%s_p_stat" % name], "o--", color=col, mfc="none", label="%s: stat. only" % lab)
-        b.plot(x, t["%s_ratio" % name], "o-", color=col, label=lab)
+    shades = {"nu_z": ["#2a78d6", "#1a4f99", "#7fb0ea", "#0d2c57"], "nu_z_front": ["#eb6834", "#a8441d", "#f4a57f", "#6b2a10"]}
+    for name, lab in (("nu_z", "z 0-500 cm"), ("nu_z_front", "z 0-60 cm (2.5 cm)")):
+        for j, pe in enumerate(pes):
+            k = (t.flash_pe_cut == pe).to_numpy(); col = shades[name][j % 4]
+            tag = "%s%s" % (lab, ", PE > %g" % pe if pe > 0 else "")
+            a.plot(x[k], t["%s_p_full" % name][k], "o-", color=col, label="%s: full cov." % tag)
+            a.plot(x[k], t["%s_p_stat" % name][k], "o--", color=col, mfc="none", label="%s: stat. only" % tag)
+            b.plot(x[k], t["%s_ratio" % name][k], "o-", color=col, label=tag)
     a.set_yscale("log")   # p-values span orders of magnitude
     a.axhline(0.05, color="#7a7974", lw=1, ls=":"); a.text(max(args.cuts), 0.05, " p = 0.05", va="bottom", ha="right", color="#7a7974")
-    a.set_ylabel("data / MC p-value"); a.legend(fontsize=9.5, frameon=False); a.grid(alpha=0.3, ls=":")
+    a.set_ylabel("data / MC p-value"); a.legend(fontsize=8.5, frameon=False, ncol=2); a.grid(alpha=0.3, ls=":")
     a.set_title("Coworker selection (FV %g cm, cathode %g cm%s): p-value vs the numu_score cut" % (CW.FV_MARGIN, CW.CATHODE, ", fully contained" if CW.CONTAINED else ""), loc="left", fontsize=12)
-    b.axhline(1, color="k", lw=0.8); b.set_ylabel("data / pred. (total)"); b.grid(alpha=0.3, ls=":"); b.legend(fontsize=9.5, frameon=False)
-    b.set_xlabel("numu_score > cut  (loosening to the right; rightmost point: no cut)")
+    b.axhline(1, color="k", lw=0.8); b.set_ylabel("data / pred. (total)"); b.grid(alpha=0.3, ls=":"); b.legend(fontsize=8.5, frameon=False, ncol=2)
+    b.set_xlabel("numu_score > cut  (looser to the right; last point: no cut)")
     b.invert_xaxis()   # loosening to the right
     out = os.path.join(args.outdir, "numu_cut_scan_pvalues.png")
     fig.savefig(out, dpi=120, bbox_inches="tight"); plt.close(fig)
