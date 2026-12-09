@@ -195,12 +195,17 @@ def shower_contained(df):
     return df.shw1_q_frac_in_fv >= SHOWER_CONTAIN_MIN
 
 
+FLASH_PE_MIN = 2000.0   # matched-flash PE
+
+
 PRESELECTION = {
     "wc_valid": lambda df: df.wc_valid == 1,
-    "fv": fv_cut,
-    # Wire-Cell's fully-contained flag (its own measured boundary; 2026-12-08). Nov30: keeps 63% of the preselected
-    # candidates, 90% of the signal; full selection 14.1% / 27.1% -> 13.2% / 28.3%. charge_contained (our 10 cm box,
-    # q_min_wall_dist) not applied: ~36% of the signal.
+    "fv": fv_cut,   # 10 cm from the walls, 5 cm from the cathode
+    # a dim matched flash: mostly neutron- / photon-induced candidates from interactions outside the detector and
+    # cosmics (Nov30: keeps 97% of the in-FV neutrinos, 99% of the signal, 70% of the out-of-FV, 57% of the cosmics)
+    "flash_pe": lambda df: df.flash_pe > FLASH_PE_MIN,
+    # Wire-Cell's fully-contained flag (its own measured boundary: the cluster's end points 3-6 cm inside it; 2026-12-08).
+    # charge_contained (our 10 cm box, q_min_wall_dist) not applied: ~36% of the signal.
     "contained_fc": lambda df: df.match_isFC == 1,
 }
 
