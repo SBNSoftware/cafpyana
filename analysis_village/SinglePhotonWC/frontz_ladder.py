@@ -26,12 +26,18 @@ def box_fv(df, margin, cathode):
 
 
 def ladder(df):
-    """[(name, mask)]; our preselection is cuts.PRESELECTION (FV 10 cm, cathode 5 cm, has_vertex)."""
+    """[(name, mask)]; our preselection is cuts.PRESELECTION (FV 10 cm, cathode 5 cm, has_vertex, Wire-Cell fully contained),
+    then with matched-flash PE cuts, then the coworker's selection."""
     ours = cuts.passes(df, cuts.PRESELECTION)
     hi = df.numu_score > 0.9
     valid = (df.wc_valid == 1) if "wc_valid" in df else pd.Series(True, index=df.index)
     fv2 = valid & box_fv(df, 2.0, 4.0)
+    pe = lambda c: (df.flash_pe > c).fillna(False)
     return [("ours: preselection (FV 10 cm, cathode 5 cm)", ours),
+            ("ours, flash PE > 2000", ours & pe(2000)),
+            ("ours, flash PE > 3000", ours & pe(3000)),
+            ("ours, flash PE > 5000", ours & pe(5000)),
+            ("ours, flash PE <= 3000", ours & ~pe(3000)),
             ("ours, numu_score > 0.9", ours & hi),
             ("ours, numu_score <= 0.9", ours & ~hi),
             ("FV 2 cm, cathode 4 cm, no score cut", fv2),
