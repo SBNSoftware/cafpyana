@@ -78,7 +78,7 @@ def add_numu_score(w, frames, ismc):
 
 WEIGHT_KEYS = ("wgt", "slimwgt")   # full / slim systematic weights, index as mcnu
 SYST_GROUPS = {"flux": "flux", "genie": "cross section (GENIE)", "g4": "hadron reinteractions (Geant4)",
-               "detector": "detector (placeholder: 3% normalisation)"}
+               "detector": "detector (placeholder: 3% normalisation)", "dirt": "dirt (100% normalisation)"}
 DETSYS_FRAC = 0.03   # placeholder for the detector systematics: a flat, fully correlated normalisation on the MC
 # Dirt: neutrino interactions with the true vertex outside the active volume (the non-instrumented argon, the cryostat,
 # the hall), a fully correlated 100% normalisation uncertainty on that MC component, as in earlier analyses.
