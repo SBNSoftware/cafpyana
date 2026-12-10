@@ -14,12 +14,12 @@ the number of entries outside each range is printed. Linear axes.
 chi2_explorer.html: interactive page to drop bins from each plot's chi2 and
 see where it comes from (chi2_explorer.py).
 
-Normalisation, read from the dataframes (as analysis_village/gump/loaddf.py):
+Normalisation, read from the dataframes:
   MC        on-beam POT / MC POT. MC POT: histpotdf. On-beam POT: the sum of
             rec.hdr.pot in the hdr table (histpotdf if there is no hdr table)
   off-beam  on-beam POT / off-beam equivalent POT, the latter the number of
-            off-beam BNB gates (sum of rec.hdr.noffbeambnb) x
-            N_GATES_ON_PER_5E12POT x 5e12
+            off-beam BNB gates (sum of rec.hdr.noffbeambnb) x 5e12 /
+            N_GATES_ON_PER_5E12POT (on-beam gates per 5e12 POT, so 4.76e12 POT per gate)
 MC events already contain cosmics in the neutrino spill ("Cosmic /
 unmatched"); off-beam data models the spills without a neutrino.
 
@@ -61,7 +61,8 @@ plt.style.use(os.path.join(os.path.dirname(os.path.abspath(__file__)), "dune.mpl
 OFFBEAM_COLOR = "#a3a29d"
 OTHER_COLOR = "#7f5bd5"   # the MC "other" group (no reconstructable photon, cosmic / unmatched)
 UBOONE_BDT_DIR = "/home/nathanielerowe/claude-devcontainer/photons/bdt/for_claude"
-N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB, as in gump/loaddf.py
+N_GATES_ON_PER_5E12POT = 1.05104   # SBND BNB on-beam gates per 5e12 POT (gump/pot.py; loaddf.py on this branch multiplies)
+POT_PER_OFFBEAM_GATE = 5e12 / N_GATES_ON_PER_5E12POT
 
 def stages_for(chain_name=cuts.DEFAULT_CHAIN):
     """name: (cut chain, title): the preselection only (after the full chain the samples are too small to say much)."""
@@ -198,7 +199,7 @@ def normalisation(mc, on, off, pot_mc, pot_on, gates_off, area_norm=False, offbe
     without that information and with area_norm, the off-beam share at
     preselection (offbeam_frac, else fitted) matched to the on-beam total."""
     if pot_on > 0 and gates_off > 0:
-        pot_off = gates_off * N_GATES_ON_PER_5E12POT * 5e12
+        pot_off = gates_off * POT_PER_OFFBEAM_GATE
         return pot_on / pot_mc, pot_on / pot_off, (
             "MC POT %.4g, on-beam POT %.4g, off-beam %d gates = %.4g POT-equivalent" % (pot_mc, pot_on, gates_off, pot_off))
     if not area_norm:
