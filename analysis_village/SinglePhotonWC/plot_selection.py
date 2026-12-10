@@ -379,7 +379,7 @@ def frac_uncertainty(sel, wgt, pot, data_pot, bins=ENERGY_BINS):
     U["MC stat"] = 1 / np.sqrt(U.n.replace(0, np.nan))
     U["total"] = np.sqrt(U.get("syst", 0) ** 2 + U["MC stat"] ** 2)
     for dp in data_pot:
-        U["data stat %.0e POT" % dp] = 1 / np.sqrt(U.n.replace(0, np.nan) * dp / pot)
+        U["data stat %.2g POT" % dp] = 1 / np.sqrt(U.n.replace(0, np.nan) * dp / pot)
     return U
 
 
@@ -393,7 +393,7 @@ def plot_frac_uncertainty(w, chain, pot, out, wgt=None, data_pot=(6e20,), bins=U
         name = {"total": "total (syst. ⊕ MC stat.)" if "syst" in U else "total (MC stat. only)",
                 "MC stat": "MC statistics (%.2g POT sample)" % pot}.get(c, cutflow.SYST_GROUPS.get(c, c))
         if c.startswith("data stat"):
-            name, ls = "expected data statistics, %.0e POT" % float(c.split()[2]), [":", "-."][i % 2]
+            name, ls = "expected data statistics, %.2g POT" % float(c.split()[2]), [":", "-."][i % 2]
         v = U.loc[list(range(len(bins) - 1)), c].to_numpy(float)
         ax.stairs(100 * v, bins, color=col, ls=ls, lw=lw, label="%s: %.1f%% integrated" % (name, 100 * U.loc["all", c]))
     ax.set_xlim(bins[0], bins[-1])
@@ -546,7 +546,7 @@ def main():
     ap.add_argument("--uboone-bdt", required=True, help="directory of the MicroBooNE BDT XMLs")
     ap.add_argument("-o", "--outdir", default="sp_selection_plots")
     ap.add_argument("--cache", help="directory for the loaded candidates (read if present, else written)")
-    ap.add_argument("--data-pot", type=float, nargs="*", default=[6e20],
+    ap.add_argument("--data-pot", type=float, nargs="*", default=[4.6e18, 6e20],
                     help="exposures for the expected data statistics in final_frac_uncertainty.png")
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
                     help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
