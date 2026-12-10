@@ -546,7 +546,7 @@ def main():
     ap.add_argument("--uboone-bdt", required=True, help="directory of the MicroBooNE BDT XMLs")
     ap.add_argument("-o", "--outdir", default="sp_selection_plots")
     ap.add_argument("--cache", help="directory for the loaded candidates (read if present, else written)")
-    ap.add_argument("--data-pot", type=float, nargs="*", default=[4.6e18, 6e20],
+    ap.add_argument("--data-pot", type=float, nargs="*", default=[1e20],
                     help="exposures for the expected data statistics in final_frac_uncertainty.png")
     ap.add_argument("--chain", default=cuts.DEFAULT_CHAIN, choices=list(cuts.CHAIN_SCORES),
                     help="selection (cuts.CHAINS); default %s (new Wire-Cell BDT weights, no uB numu BDT); "
