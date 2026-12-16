@@ -1184,6 +1184,15 @@ def fetch_candidates(S, P, do_calo_syst, use_chi2=True, do_alt_chi2=False,
     far = P.len[far_shw].groupby(level=[0, 1]).max()
     S["max_far_shw_len"] = far.reindex(S.index)
 
+    # z-extent of the candidate tracks: |end_z - start_z| of the muon
+    # candidate, and the max over the muon + all proton candidates. NaN if none.
+    pdz = (P.end_z - P.start_z).abs()
+    S["dz_muon"] = (mu.end_z - mu.start_z).abs()
+    cand = is_prot_cand.copy()
+    if len(mu_ilocs):
+        cand.loc[pd.Index(mu_ilocs.values)] = True
+    S["dz"] = pdz[cand].groupby(level=[0, 1]).max().reindex(S.index)
+
     S["del_p"] = del_p
     S["del_Tp"] = del_Tp
     S["del_phi"] = del_phi
