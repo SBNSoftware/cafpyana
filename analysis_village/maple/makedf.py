@@ -725,14 +725,11 @@ def _add_dedx_variations(trkhitdf, DETECTOR, ismc, do_calo_syst):
     trkhitdf["dedx_sqsmear15"] = chi2pid.dedx(trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc, sqrt_smear=0.15)
     for c_var in CALO_VARIATIONS:
         if c_var == "dedxbias":
-            # dedxbias is ICARUS-only: scale corrected dE/dx up by the dE/dx
-            # spline. In SBND it is a no-op equal to CV.
-            if DETECTOR == "ICARUS":
-                trkhitdf["dedx_dedxbias"] = chi2pid.dedx(
-                    trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
-                    dedx_bias=True)
-            else:
-                trkhitdf["dedx_dedxbias"] = trkhitdf["dedx_cv"]
+            # dedxbias: scale corrected dE/dx up by the detector's dE/dx
+            # spline (see chi2pid.dedx_bias_scale; separate ICARUS/SBND splines)
+            trkhitdf["dedx_dedxbias"] = chi2pid.dedx(
+                trkhitdf, gain=DETECTOR, calibrate=DETECTOR, isMC=ismc,
+                dedx_bias=True)
         elif c_var == "R_p25":
             # R_p25 is SBND-only (large R+0.25 recombination test); no-op = CV on ICARUS
             if DETECTOR == "ICARUS":

@@ -3,6 +3,7 @@ import pandas as pd
 import numpy as np
 import sqlite3
 import uproot
+import os
 
 larsoft_data_v = "v1_02_02"
 icarus_data_v = "v10_06_06"
@@ -83,32 +84,40 @@ SPINEDQ_VOXEL_LENGTH = 0.3 # cm
 SPINEDQ_CHARGE_VARIATIONS = {det: {**v, "length": SPINEDQ_VOXEL_LENGTH} for det, v in SPINEQ_CHARGE_VARIATIONS.items()}
 
 
-# dE/dx bias variation (ICARUS-only): scale the corrected dE/dx up by a
-# spline of dE/dx, taken from a TSpline3 stored under key "Spline3".
-# Domain x = dE/dx [MeV/cm] in [0, 40]; value y = multiplicative scale.
+# dE/dx bias variation: scale the corrected dE/dx up by a per-detector spline
+# of dE/dx (TSpline3). Domain x = dE/dx [MeV/cm] in [0, 40]; value y =
+# multiplicative scale.
+#   ICARUS: key "Spline3" in the pnfs file below (read via xrootd)
+#   SBND:   key "spline_sbnd" in spline_dedx_bias.root, shipped in the repo next
+#           to this module so grid jobs (which git clone cafpyana) can read it.
+#           That file also holds a "spline_icarus", which is NOT used.
 DEDX_BIAS_SPLINE_F = "/pnfs/sbn/persistent/users/gputnam/gen1-osc-files/spline_dedx_variation.root"
-_dedx_bias_knots = None
+SBND_DEDX_BIAS_SPLINE_F = os.path.join(os.path.dirname(os.path.abspath(__file__)), "spline_dedx_bias.root")
+_dedx_bias_knots = {}
 
-def _load_dedx_bias_spline():
-    # load the TSpline3 knots (fX, fY, fB, fC, fD) once, lazily, so SBND-only
-    # or no-calo-syst runs never touch the pnfs file
-    global _dedx_bias_knots
-    if _dedx_bias_knots is None:
-        # read via xrootd so grid worker nodes (no /pnfs POSIX mount) can open it
-        # (same /pnfs -> xrootd rewrite as pyanalib/ntuple_glob.py)
-        _spline_f = DEDX_BIAS_SPLINE_F.replace("/pnfs", "root://fndcadoor.fnal.gov:1094/pnfs/fnal.gov/usr")
-        poly = uproot.open(_spline_f)["Spline3"].member("fPoly")
+def _load_dedx_bias_spline(detector="ICARUS"):
+    # load the TSpline3 knots (fX, fY, fB, fC, fD) once per detector, lazily,
+    # so runs without the variation never touch the files
+    if detector not in _dedx_bias_knots:
+        if detector == "SBND":
+            _spline_f, _key = SBND_DEDX_BIAS_SPLINE_F, "spline_sbnd"
+        else:
+            # read via xrootd so grid worker nodes (no /pnfs POSIX mount) can open it
+            # (same /pnfs -> xrootd rewrite as pyanalib/ntuple_glob.py)
+            _spline_f = DEDX_BIAS_SPLINE_F.replace("/pnfs", "root://fndcadoor.fnal.gov:1094/pnfs/fnal.gov/usr")
+            _key = "Spline3"
+        poly = uproot.open(_spline_f)[_key].member("fPoly")
         X = np.array([p.member("fX") for p in poly])
         Y = np.array([p.member("fY") for p in poly])
         B = np.array([p.member("fB") for p in poly])
         C = np.array([p.member("fC") for p in poly])
         D = np.array([p.member("fD") for p in poly])
-        _dedx_bias_knots = (X, Y, B, C, D)
-    return _dedx_bias_knots
+        _dedx_bias_knots[detector] = (X, Y, B, C, D)
+    return _dedx_bias_knots[detector]
 
-def dedx_bias_scale(dedx):
+def dedx_bias_scale(dedx, detector="ICARUS"):
     # evaluate the TSpline3 exactly as a piecewise cubic, clipping to its domain
-    X, Y, B, C, D = _load_dedx_bias_spline()
+    X, Y, B, C, D = _load_dedx_bias_spline(detector)
     x = np.clip(np.asarray(dedx, dtype=float), X[0], X[-1])
     i = np.clip(np.searchsorted(X, x) - 1, 0, len(X) - 2)
     dx = x - X[i]
@@ -340,9 +349,10 @@ def dedx(dqdxdf, gain=None, calibrate=None, plane=2, isMC=False, smear=-1, sqrt_
         scalegain = 1.
         dedx = calo.recombination_cor(scale*dqdx_v/scalegain, dqdxdf.phi, dqdxdf.efield, dqdxdf.rho)
 
-    # dE/dx bias variation: scale the corrected dE/dx up by the spline of dE/dx
+    # dE/dx bias variation: scale the corrected dE/dx up by the detector's
+    # spline of dE/dx (ICARUS spline unless running with the SBND gain)
     if dedx_bias:
-        dedx = dedx * dedx_bias_scale(dedx)
+        dedx = dedx * dedx_bias_scale(dedx, detector=("SBND" if gain == "SBND" else "ICARUS"))
 
     if smear > 0:
         dedx = dedx*np.clip(np.random.normal(loc=1., scale=smear, size=dedx.size), 0, 2)
