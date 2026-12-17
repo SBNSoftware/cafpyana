@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import gc
 import os,sys,time
 import datetime
 import pathlib
@@ -71,24 +72,30 @@ def run_pool(output, inputs, nproc):
         split_idx = 0
         split_bytes = 0.0
         split_buffers = {k: [] for k in NAMES}
+        key_bytes = {k: 0.0 for k in NAMES}
 
         def _flush_split():
-            nonlocal split_idx, split_bytes, split_buffers
+            nonlocal split_idx, split_bytes
             wrote_any = False
-            for k, buffer in split_buffers.items():
-                if not buffer:
+            for k in NAMES:
+                buf = split_buffers[k]
+                if not buf:
                     continue
-                concat_df = pd.concat(buffer, ignore_index=False)
+                split_buffers[k] = []
+                concat_df = buf[0] if len(buf) == 1 else pd.concat(buf, ignore_index=False)
+                del buf
                 this_key = f"{k}_{split_idx}"
                 hdf_pd.put(key=this_key, value=concat_df, format="fixed")
-                print(f"Saved {this_key}: {concat_df.memory_usage(deep=True).sum() / (1024**3):.4f} GB")
+                print(f"Saved {this_key}: {key_bytes[k]:.4f} GB")
                 del concat_df
+                key_bytes[k] = 0.0
                 wrote_any = True
 
             if wrote_any:
                 split_idx += 1
             split_bytes = 0.0
-            split_buffers = {k: [] for k in NAMES}
+            hdf_pd.flush()
+            gc.collect()
 
         for dfs in dfss:
             this_NAMES = NAMES
@@ -99,11 +106,13 @@ def run_pool(output, inputs, nproc):
                 if df is None:
                     continue
 
-                size_bytes = df.memory_usage(deep=True).sum()
+                size_bytes = df.memory_usage(deep=False).sum()
                 size_gb = size_bytes / (1024**3)
                 split_buffers[k].append(df)
+                key_bytes[k] += size_gb
                 split_bytes += size_gb
                 del df
+            del dfs # No need to keep dfs around, we just want the individual dataframes
 
             if split_bytes >= split_margin:
                 _flush_split()
