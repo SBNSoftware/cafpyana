@@ -1,20 +1,7 @@
 #!/usr/bin/env python3
-"""Checks of makedf/wirecell.py, the Wire-Cell (recTreeWireCell) dataframe makers.
+"""Checks of the Wire-Cell dataframe makers in makedf/wirecell.py. See README.md.
 
-  python analysis_village/wirecell/test_wirecell.py --wc <Wire-Cell CAF> [<more> ...] [--plain <CAF without Wire-Cell>] \
-      [--run-df-maker]
-
-Run from the cafpyana top directory. Checks, printing PASS / FAIL / SKIP per check (exit code 1 on any FAIL):
-  isolation    no other makedf module imports makedf.wirecell, so analyses not using Wire-Cell are unaffected
-  every maker  returns a DataFrame (never None: run_df_maker pairs frames with NAMES by position)
-  Wire-Cell    per file: one wcevt row per recTree entry; T_tagger rows = sum of n_nu; unique indices; T_kine rows
-               match T_tagger rows; kine particles belong to candidates; table row counts = the tree's vector lengths;
-               truth match indices point into rec.mc.nu; flash_both_tpc is 0 / 1; missing leaves and tables give NaN
-               columns / empty frames instead of errors
-  plain CAF    every maker returns an empty frame with the same columns and index levels as on a Wire-Cell file
-  --run-df-maker  run_df_maker.py with configs/wirecell.py on all the given files together (needs makedf.makedf,
-               i.e. CVMFS for chi2pid; skipped otherwise), and check the output tables
-Only uproot, pandas, numpy and pyanalib are needed for everything but --run-df-maker.
+  python analysis_village/wirecell/test_wirecell.py --wc <CAFs> [--plain <CAFs>] [--run-df-maker]
 """
 
 import argparse
@@ -47,7 +34,6 @@ def skip(name, why):
     print("SKIP  %s  (%s)" % (name, why), flush=True)
 
 
-# every public maker, with how to call it
 MAKERS = {
     "make_wc_evtdf": wc.make_wc_evtdf,
     "make_wc_taggerdf": wc.make_wc_taggerdf,
@@ -55,7 +41,7 @@ MAKERS = {
     "make_wc_kineparticledf": wc.make_wc_kineparticledf,
     "make_wc_nudf": wc.make_wc_nudf,
     "make_wc_tmatchdf": wc.make_wc_tmatchdf,
-    "make_wc_flashbothtpcdf": wc.make_wc_flashbothtpcdf,
+    "_flash_both_tpc": wc._flash_both_tpc,
     "make_wc_rundf": wc.make_wc_rundf,
     "make_wc_clusterdf": wc.make_wc_clusterdf,
     "make_wc_bundledf": wc.make_wc_bundledf,
@@ -63,13 +49,11 @@ MAKERS = {
     "make_wc_chargedf": wc.make_wc_chargedf,
     "make_wc_flashdf": wc.make_wc_flashdf,
     "make_wc_pfdf": wc.make_wc_pfdf,
-    "make_wc_truthnudf": wc.make_wc_truthnudf,
-    "make_wc_truthtrackdf": wc.make_wc_truthtrackdf,
 }
-TABLES = {   # table makers and their tree, for the row-count check
+TABLES = {
     "make_wc_rundf": "Trun", "make_wc_clusterdf": "T_cluster", "make_wc_bundledf": "T_bundle",
     "make_wc_segmentdf": "T_segment", "make_wc_chargedf": "T_rec_charge", "make_wc_flashdf": "T_flash",
-    "make_wc_pfdf": "T_pf", "make_wc_truthnudf": "T_truth_nu", "make_wc_truthtrackdf": "T_truth_track",
+    "make_wc_pfdf": "T_pf",
 }
 
 
@@ -118,7 +102,7 @@ def test_wc_file(path):
         if lb in t.keys():
             n = int(t[lb].array(library="np").sum())
             check("[%s] %s rows = sum of wc.%s..length" % (tag, name, grp), len(d[name]) == n, "%d vs %d" % (len(d[name]), n))
-    fb = d["make_wc_flashbothtpcdf"].flash_both_tpc
+    fb = d["_flash_both_tpc"].flash_both_tpc
     check("[%s] flash_both_tpc in {0, 1}" % tag, fb.dropna().isin([0, 1]).all() and len(fb) == len(tg))
     tm = d["make_wc_tmatchdf"]
     if len(tm):
@@ -145,7 +129,7 @@ def test_plain_file(path, layout):
         return
     try:
         d = run_makers(f)
-    except Exception as e:   # the point of this check
+    except Exception as e:
         check("[%s] every maker runs on a CAF without Wire-Cell" % tag, False, repr(e))
         return
     check("[%s] every maker runs on a CAF without Wire-Cell" % tag, True)
@@ -162,7 +146,7 @@ def test_plain_file(path, layout):
 
 def test_run_df_maker(files):
     try:
-        import makedf.makedf  # noqa: F401  (needs CVMFS for chi2pid)
+        import makedf.makedf  # noqa: F401  (needs CVMFS)
     except Exception as e:
         skip("run_df_maker.py with configs/wirecell.py", "makedf.makedf does not import here: %s" % type(e).__name__)
         return

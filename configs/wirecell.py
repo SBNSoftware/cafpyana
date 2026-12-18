@@ -1,7 +1,4 @@
-# Wire-Cell reconstruction (recTreeWireCell): one row per event (wcevt) and per
-# neutrino candidate (wcnu: T_tagger + T_kine, plus the truth match on MC), with
-# the standard header and truth neutrino frames. Files without the Wire-Cell
-# tree give empty wcevt / wcnu frames. More makers in makedf/wirecell.py.
+# Wire-Cell per-event (wcevt) and per-candidate (wcnu) frames; see makedf/wirecell.py for more.
 from makedf.makedf import *
 from makedf.wirecell import *
 
